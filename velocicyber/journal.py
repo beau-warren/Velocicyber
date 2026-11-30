@@ -28,7 +28,11 @@ def encoded(value):
 
 def markdown(value):
     # Model/tool output is plain text, never executable HTML or Markdown links.
-    value = html.escape(str(value), quote=False)
+    value = "".join(
+        c if ord(c) >= 32 and ord(c) != 127 else " " if c in "\n\r\t" else f"\\x{ord(c):02x}"
+        for c in str(value)
+    )
+    value = html.escape(value, quote=False)
     value = re.sub(r"([\\`*_{}\[\]()#!|>])", r"\\\1", value)
     return " ".join(value.split())
 

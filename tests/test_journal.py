@@ -199,13 +199,16 @@ def test_clear_rejects_changed_session(engine):
 
 def test_evidence_links_and_plain_text_redaction(engine):
     engine.set_journal(True)
-    event = command_event(text="test-key <script> ![load](https://example.test)")
+    event = command_event(
+        text="test-key <script> ![load](https://example.test)\x1b]52;c;fixture\x07"
+    )
     clean = engine.scrubber.clean(event)
     engine.journal().observe(event)
     row = list(engine.journal().records())[-1]
     assert row["evidence"]["event_sha256"] == hashlib.sha256(encoded(clean).encode()).hexdigest()
     md = engine.journal().path.read_text()
     assert "test-key" not in md and "<script>" not in md and "![load](" not in md
+    assert "\x1b" not in md and "\x07" not in md
     assert "action result" in md and "does not prove" in md
 
 
