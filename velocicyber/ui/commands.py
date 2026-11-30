@@ -9,6 +9,7 @@ CONTROLS = [
     ("upload-perms", "Dataset uploads — ON / OFF"),
     ("terminate", "Terminate Instance"),
     ("resume", "Resume saved conversation"),
+    ("journal", "Activity journal — ON / OFF / CLEAR"),
     ("sandbox", "Sandbox / filesystem access"),
 ]
 
