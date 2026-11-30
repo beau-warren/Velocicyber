@@ -675,6 +675,20 @@ class VelocicyberApp(App):
                 ),
                 self.set_sentinel,
             )
+        elif value == "journal":
+            location = (
+                str(self.engine.session.folder / "JOURNAL.MD")
+                if self.engine.session else "Created with the next recorded session"
+            )
+            self.push_screen(Menu(
+                "Journal · " + ("ON" if self.state.journal_enabled else "OFF")
+                + "\nHost-written activity plus one short model summary per completed turn."
+                + "\nON uses extra tokens; summaries stay outside training uploads."
+                + "\nCLEAR resets only this session's journal; conversation logs remain."
+                + "\n" + location,
+                [(True, "/ON — record and summarize"), (False, "/OFF — pause recording"),
+                 ("clear", "/CLEAR — reset this journal")], id="journal-menu",
+            ), self.journal_selected)
         elif value == "data-collection":
             self.push_screen(
                 Menu(
@@ -719,6 +733,50 @@ class VelocicyberApp(App):
                 ),
                 self.set_sandbox,
             )
+
+    def journal_selected(self, value):
+        if value is None:
+            return
+        if self.busy or self.engine.running:
+            self.say("Wait for the task or stop it before changing the journal.")
+            return
+        if value == "clear":
+            session = self.engine.session
+            if session is None or not (session.folder / "journal-events.jsonl").exists():
+                self.say("This conversation has no journal to clear.")
+                return
+            self.push_screen(Menu(
+                "Clear this session's journal? This cannot be undone.\n"
+                "Only JOURNAL.MD and journal event records are reset.\n"
+                "Conversation history, original logs, scope and datasets are kept.\n"
+                "The current ON/OFF setting stays the same.",
+                [(False, "Cancel — keep journal"), (True, "CLEAR — start a clean journal")],
+                id="journal-clear-confirm",
+            ), lambda confirmed: self.clear_journal_confirmed(confirmed, session))
+            return
+        try:
+            self.engine.set_journal(bool(value))
+            self.say(
+                "Journal ON — recording starts now; short model summaries use extra tokens. "
+                + str(self.engine.session.folder / "JOURNAL.MD")
+                if value else "Journal OFF — existing entries kept; no new journal summaries."
+            )
+        except (OSError, ValueError, RuntimeError) as exc:
+            self.say("Journal setting failed: " + str(exc))
+
+    def clear_journal_confirmed(self, confirmed, session):
+        if confirmed is not True:
+            return
+        if self.busy:
+            self.say("Stop the current task before clearing its journal.")
+            return
+        try:
+            self.engine.clear_journal(session)
+            self.say("Journal cleared. Recording is "
+                     + ("ON." if self.state.journal_enabled else "OFF.")
+                     + " Original session logs were kept.")
+        except (OSError, ValueError, RuntimeError) as exc:
+            self.say("Journal clear failed: " + str(exc))
 
     def set_sandbox(self, enabled):
         if enabled is None:
@@ -1643,6 +1701,7 @@ class VelocicyberApp(App):
                 "/local & cloud models Pi CPU/Lambda GPU selection · "
                 "/sandbox filesystem access · "
                 "/sentinel scope observer ON/OFF · "
+                "/journal activity journal ON/OFF/CLEAR · "
                 "/data-collection collection, manual upload and Advanced task/verification settings · "
                 "/queue view, pause, resume or clear queued prompts · "
                 "/updates-info harness/engine versions · "
@@ -1704,6 +1763,17 @@ class VelocicyberApp(App):
 
     def engine_event(self, event):
         kind = event.get("type")
+        if kind == "journal.summary.started":
+            self.activity = "Writing journal summary"
+            self.update_activity()
+            return
+        if kind == "journal.summary.finished":
+            self.say("Journal saved: " + event["path"] if event.get("saved", True)
+                     else "Journal update incomplete; see the recording warning.")
+            return
+        if kind == "journal.notice":
+            self.say(event["message"])
+            return
         if kind == "sentinel.stopped":
             if not self.task_failed or event.get("active_process_stopped"):
                 self.stop_requested = True

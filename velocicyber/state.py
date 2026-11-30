@@ -31,6 +31,7 @@ class State:
     api_health: str = "unverified"
     sandbox_open: bool = False
     collection: bool = False
+    journal_enabled: bool = False
     allow_compaction: bool = True
     upload_approved: bool = False
     local_url: str = "http://127.0.0.1:18000/v1"

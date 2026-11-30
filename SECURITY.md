@@ -129,6 +129,14 @@ and review.
 
 Raw task logs can contain code, prompts, tool outputs, scopes, personal paths or secrets. Sanitization of derived records cannot prove confidentiality. Enable collection/uploads only for material you are permitted to store and train on. Existing Hugging Face datasets keep their current visibility; setup does not make an existing public dataset private. Confirm visibility in your account.
 
+Optional `/journal` records stay with their conversation, outside dataset uploads
+and cleanup. ON sends bounded sanitized activity excerpts to the selected coding
+provider for tool-free summaries. Journals can still contain sensitive information;
+model summaries are unverified. CLEAR deletes only journal records after
+confirmation, not original conversation logs or exported copies. Journals are
+host-written outside the closed agent workspace, but are not tamper-proof against
+processes with the user's permissions. See [journal controls](docs/usage.md#activity-journals).
+
 A confirmed upload permits cleanup of its local collected records. Conversation history and other runtime diagnostics have separate retention. Sentinel predictions need independent review before use as supervised labels.
 
 <a name="provider-privacy-documentation"></a>

@@ -14,6 +14,7 @@
   changing your current model or session.
 - `/gpu`: choose available GPU capacity and review price before launching a paid instance.
 - `/new` and `/resume`: start or resume a conversation.
+- `/journal`: ON/OFF for the activity journal; CLEAR resets it after confirmation.
 - `/sandbox`: choose an isolated workspace or access using your Linux account permissions.
 - `/sentinel`: configure the optional local observer; use `/SCOPE — Edit scope restrictions` to edit `SCOPE/SCOPE.MD`.
 - `/data-collection`: enable collection, control compacted-session eligibility, or manually upload.
@@ -39,6 +40,50 @@ See [security boundaries](../SECURITY.md#runtime-boundaries) for networking limi
 Menus filter as you type `/` and the command name. Activating a model from the main menu begins a new session. The dashboard identifies the active model and runtime states.
 
 Use the harness's shutdown flow to terminate a tracked Lambda instance. After an unexpected crash or power loss, check your Lambda account: provider billing can continue until termination is confirmed.
+
+<a name="activity-journals"></a>
+
+## ![Activity journals](../assets/docs/headings/h2-activity-journals.svg)
+
+`/journal` uses the same filterable menu: **ON**, **OFF**, **CLEAR**. It starts OFF
+when the harness opens. ON records new activity; OFF keeps previous entries and
+stops recording and summary requests. `/new` keeps your current preference;
+`/resume` restores that conversation's saved journal setting. Change these
+settings between tasks, or use Ctrl+X to stop the current task first.
+
+The menu shows the file location:
+`.runtime/conversations/<session-id>/JOURNAL.MD`. The accompanying
+`journal-events.jsonl` is the authoritative journal record; Markdown is rebuilt
+from it when the journal reopens. Both files are private and excluded from Git.
+Copy the Markdown and relevant original evidence when preparing a report.
+
+Entries include UTC timestamps, model/workspace/scope-version context, proposed
+tools, observed command/file results, interruptions, compaction and sentinel
+notices. References point to the session transcript using event hashes and
+available item/call IDs. Output excerpts are bounded and sanitized, including
+host/IP masking; retain separately authorized evidence needed for client reports.
+A proposed tool call is not proof of execution, and exit code 0 is not proof of
+a confirmed vulnerability. Model reports and summaries are marked unverified.
+
+ON requests at most one tool-free summary after a successful turn, from the
+selected coding model. Each request covers only a bounded tail of that turn's
+new journal records (up to 6,000 characters), with a 256-token output budget and
+a 60-second request deadline. Long turns still retain earlier activity entries;
+the summary identifies the entries it covers. Summary failure or cancellation
+keeps the activity records and does not fail completed coding work. OFF makes
+no journal-summary requests. Journaling does not require fine-tuning collection.
+
+**CLEAR requires confirmation and cannot be undone.** It replaces only the
+current session's journal and journal event records, preserves ON/OFF, and starts
+recording from that point. It does not erase conversation history, engine logs,
+scope files or datasets. Earlier entries are not imported again on resume.
+Clearing does not remove copies you exported previously.
+
+Journals and summary calls are outside the Hugging Face upload/cleanup pipeline.
+Summary requests send sanitized excerpts to the currently selected inference
+provider. Automatic sanitization is not a confidentiality guarantee. Review
+findings and supporting evidence before using a journal in a client report;
+local editable files are not tamper-proof evidence storage.
 
 <a name="data-and-sentinel"></a>
 

@@ -1,6 +1,7 @@
 """Open Interpreter process adapter; no duplicate agent/tool execution loop."""
 
 import asyncio
+import hashlib
 import json
 import os
 import time
@@ -24,11 +25,13 @@ from velocicyber.engine.context import COMPACTION_PROMPT, ContextBudget
 from velocicyber.engine.installation import provenance
 from velocicyber.engine.isolation import check_isolation, isolate, validate_workspace
 from velocicyber.engine.sessions import SessionStore, private_read, private_write
+from velocicyber.journal import Journal, summarize
 from velocicyber.models.catalog import model_catalog
 from velocicyber.models.pi_profiles import BUGTRACE_PI_REPO
 from velocicyber.providers.api import api_connection
 from velocicyber.sentinel.observer import SentinelObserver, stop_process_tree
 from velocicyber.sentinel.profiles import local_sentinel_active
+from velocicyber.sentinel.scope import read_scope
 
 SYSTEM_PROMPT = """You are Velocicyber, a coding agent working in the user's project.
 Follow the user's task and applicable project instructions. Use the provided
@@ -57,6 +60,11 @@ class Engine:
             settings.secrets.values(), settings.options.get("PRIVATE_HOSTS", "").split(",")
         )
         self.sessions = SessionStore(settings, self.scrubber)
+        self._journal = None
+        self._journal_failed = False
+        self._journal_summary = None
+        self._journal_cancelled = False
+        self._journal_turn = None
 
     @property
     def sandbox_mode(self):
@@ -152,6 +160,7 @@ class Engine:
         self.validate_workspace()
         if not self.session:
             self.session = self.sessions.create(self.workspace, SYSTEM_PROMPT)
+            self.session.save(journal_enabled=self.state.journal_enabled)
         if prompt and not self.session.metadata["title"]:
             self.session.save(title=self.scrubber.text(" ".join(prompt.split())[:100]))
         return self.session
@@ -165,11 +174,97 @@ class Engine:
         if self.session:
             self.session.close()
         self.session = saved
+        self.state.journal_enabled = bool(saved.metadata.get("journal_enabled", False))
+        self._journal = None
         self.thread_id = saved.metadata["thread_id"]
         self.task_id = saved.metadata.get("task_id")
         self.workspace = Path(saved.metadata["workspace"]).resolve()
         self.verifier = saved.metadata.get("verifier", [])
         return saved
+
+    def journal(self):
+        session = self.ensure_session()
+        if self._journal is None or self._journal.session is not session:
+            self._journal = Journal(session, self.scrubber)
+        return self._journal
+
+    def set_journal(self, enabled):
+        if self.running:
+            raise RuntimeError("Stop the current task before changing the journal.")
+        if enabled:
+            self.journal()
+        else:
+            # OFF must stop extra requests even if storage cannot save the preference.
+            self.state.journal_enabled = False
+        if self.session:
+            self.session.save(journal_enabled=enabled)
+            if self._journal and self._journal.session is self.session:
+                self._journal.add("recording", "ON" if enabled else "OFF", pending=False)
+        self.state.journal_enabled = enabled
+
+    def clear_journal(self, session):
+        if self.running or session is not self.session:
+            raise RuntimeError("The active session changed or is busy; reopen /journal.")
+        if session is None:
+            return
+        # CLEAR can also recover a broken journal without reading/replaying its records.
+        self._journal = None
+        self._journal = Journal(session, self.scrubber, reset=True)
+
+    def journal_event(self, event, on_event):
+        if not self.state.journal_enabled or self._journal_failed:
+            return
+        try:
+            self.journal().observe(self.scrubber.clean(event))
+        except (OSError, ValueError) as exc:
+            self._journal_failed = True
+            on_event({"type": "journal.notice", "message":
+                      "Journal recording failed; session logs remain separate. "
+                      + self.scrubber.text(str(exc))})
+
+    def journal_note(self, kind, text, on_event):
+        if not self.state.journal_enabled or self._journal_failed:
+            return
+        try:
+            self.journal().add(kind, text)
+        except (OSError, ValueError) as exc:
+            self._journal_failed = True
+            on_event({"type": "journal.notice", "message":
+                      "Journal write failed: " + self.scrubber.text(str(exc))})
+
+    async def finish_journal(self, on_event):
+        if not self.state.journal_enabled or self._journal_failed or self._journal_cancelled:
+            return
+        journal = self.journal()
+        rows = journal.summary_batch()
+        if not rows:
+            return
+        provider, model = self.state.active_provider, self.selected_model
+        url = self.state.pi_url if provider == "pi" else self.state.local_url
+        generation = journal.generation
+        on_event({"type": "journal.summary.started"})
+        self._journal_summary = asyncio.create_task(
+            summarize(self.settings, provider, model, url, rows)
+        )
+        try:
+            text = await self._journal_summary
+            if (journal is self._journal and journal.generation == generation
+                    and self.state.journal_enabled and not self._journal_cancelled):
+                journal.add("model summary — unverified", text,
+                            evidence={"journal_ids": [row["id"] for row in rows]}, pending=False)
+        except asyncio.CancelledError:
+            self.journal_note("summary skipped", "Summary cancelled; activity records retained.", on_event)
+            if asyncio.current_task().cancelling():
+                raise
+        except Exception:
+            # Do not expose provider response bodies/URLs or turn a successful task into a failure.
+            self.journal_note("summary unavailable", "Summary failed or exceeded its budget; activity records retained.", on_event)
+            on_event({"type": "journal.notice", "message":
+                      "Journal summary unavailable; activity records were kept."})
+        finally:
+            self._journal_summary = None
+            on_event({"type": "journal.summary.finished", "path": str(journal.path),
+                      "saved": not self._journal_failed})
 
     def command(self, proxy, model):
         session = self.ensure_session()
@@ -282,6 +377,8 @@ class Engine:
         if self.running:
             raise RuntimeError("A task is already running.")
         self.running = True
+        self._journal_cancelled = self._journal_failed = False
+        self._journal_turn = journal_turn = object()
         session = None
         observer = None
         primary_failed = False
@@ -298,6 +395,29 @@ class Engine:
                 if not self.state.sentinel_ready:
                     raise RuntimeError("Sentinel is unavailable. Restart it or explicitly turn it OFF.")
             session = self.ensure_session(prompt)
+            if self.state.journal_enabled:
+                try:
+                    scope = read_scope(self.settings.root)
+                    scope_version = hashlib.sha256(scope).hexdigest() if scope is not None else "not configured"
+                except (OSError, ValueError):
+                    scope_version = "unavailable"
+                try:
+                    engine_version = provenance(self.settings.engine())
+                except RuntimeError:
+                    engine_version = "unavailable"
+                try:
+                    self.journal().begin({
+                        "provider": self.state.active_provider, "model": self.selected_model,
+                        "workspace": str(self.workspace), "sandbox": self.sandbox_mode,
+                        "sentinel_enabled": self.state.sentinel_enabled,
+                        "sentinel_model": self.state.sentinel_model,
+                        "scope_version": scope_version, "harness": __version__,
+                        "engine": engine_version,
+                    })
+                except (OSError, ValueError) as exc:
+                    self._journal_failed = True
+                    on_event({"type": "journal.notice", "message":
+                              "Journal could not start: " + self.scrubber.text(str(exc))})
             if "compaction_count" not in session.metadata:
                 # Migrate saved conversations from before the collection toggle.
                 count = sum(
@@ -316,7 +436,9 @@ class Engine:
                 sandbox_mode=self.sandbox_mode,
                 filesystem_isolation="none" if self.state.sandbox_open else "bubblewrap",
             )
-            session.append({"type": "user.prompt", "text": self.scrubber.text(prompt)})
+            request_event = {"type": "user.prompt", "text": self.scrubber.text(prompt)}
+            session.append(request_event)
+            self.journal_event(request_event, on_event)
 
             def saved_event(event):
                 if event.get("type") == "thread.started":
@@ -333,6 +455,8 @@ class Engine:
                     session.save(completion_status=event["completion_status"])
                 if event.get("type") != "provider.progress":
                     session.append(self.scrubber.clean(event))
+                    if self._journal_turn is journal_turn and self.session is session:
+                        self.journal_event(event, on_event)
                 on_event(event)
                 if observer:
                     observer.observe(event)
@@ -352,6 +476,8 @@ class Engine:
             if observer and observer.stopped:
                 raise RuntimeError(observer.reason)
             session.save(status=session.metadata.get("completion_status") or "complete")
+            self.journal_note("turn ended", session.metadata["status"], on_event)
+            await self.finish_journal(on_event)
             return result
         except BaseException as exc:
             if session:
@@ -359,8 +485,14 @@ class Engine:
                     status="sentinel_stopped" if observer and observer.stopped and not primary_failed else
                     "interrupted" if isinstance(exc, asyncio.CancelledError) else "failed"
                 )
+                self.journal_note("turn ended", session.metadata["status"], on_event)
+            elif self.state.journal_enabled:
+                self.journal_note("blocked request", self.scrubber.text(prompt), on_event)
+                self.journal_note("blocked before execution", self.scrubber.text(str(exc)), on_event)
             raise
         finally:
+            if self._journal_turn is journal_turn:
+                self._journal_turn = None
             if observer:
                 await observer.close()
             self.running = False
@@ -676,6 +808,9 @@ class Engine:
         return path
 
     async def cancel(self):
+        self._journal_cancelled = True
+        if self._journal_summary:
+            self._journal_summary.cancel()
         return await stop_process_tree(self.process)
 
     def close(self):
