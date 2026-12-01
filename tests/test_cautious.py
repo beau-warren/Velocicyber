@@ -353,3 +353,14 @@ async def test_mode_menu_border_and_locked_sandbox(settings, identity):
         app.leave_mode_confirmed(True)
         assert not app.engine.cautious
         assert not app.screen.has_class("cautious")
+
+
+
+def test_compaction_summary_is_not_mistaken_for_completion_of_running_action(gate):
+    staged = gate.stage(proposal(), request())
+    gate.decide(staged, True)
+    gate.wait(staged)
+    summary = {"role": "assistant", "content": "The approved execution is still running; poll it next."}
+    assert gate.stage(summary, request(), summary_only=True) is None
+    with pytest.raises(ReviewStopped, match="still running"):
+        gate.stage(summary, request())

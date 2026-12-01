@@ -405,7 +405,7 @@ class CaptureProxy:
                         heartbeat()
                     body = bytes.fromhex("".join(event["response_chunks"]))
                     reply = parse_reply(body, event["content_type"])
-                    action = owner.review_gate.stage(reply, event["request"])
+                    action = owner.review_gate.stage(reply, event["request"], summary_only=event.get("compaction", False))
                     if action:
                         owner.review_gate.wait(action, heartbeat)
                     # Forward only the parsed, reviewed choice. Extra choices, legacy

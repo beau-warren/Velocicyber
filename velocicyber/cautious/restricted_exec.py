@@ -32,6 +32,14 @@ def restrict_sockets():
         (0x06, 0, 0, 0x80000000),          # RET KILL_PROCESS
         (0x20, 0, 0, 0),                  # LD syscall number
         (0x54, 0, 0, 0x3FFFFFFF),          # Normalize x86 x32 syscall bit
+        # io_uring can create sockets without issuing the socket syscall.
+        # These numbers are shared by Linux ARM64 and x86-64.
+        (0x15, 0, 1, 425),
+        (0x06, 0, 0, 0x00050000 | errno.EPERM),
+        (0x15, 0, 1, 426),
+        (0x06, 0, 0, 0x00050000 | errno.EPERM),
+        (0x15, 0, 1, 427),
+        (0x06, 0, 0, 0x00050000 | errno.EPERM),
         (0x15, 0, 4, socket_call),         # Only restrict socket(); private socketpair is OK
         (0x20, 0, 0, 16),                 # LD first argument (socket domain)
         (0x15, 2, 0, 2),                  # AF_INET

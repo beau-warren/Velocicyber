@@ -56,7 +56,10 @@ async def test_native_engine_waits_before_execution_and_cannot_use_direct_networ
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     script = (
-        "import socket\nfrom pathlib import Path\n"
+        "import socket,ctypes,errno\nfrom pathlib import Path\n"
+        "libc=ctypes.CDLL(None,use_errno=True)\n"
+        "assert libc.syscall(425,1,ctypes.create_string_buffer(256)) == -1\n"
+        "assert ctypes.get_errno() == errno.EPERM, 'io_uring socket bypass remains available'\n"
         "try:\n socket.socket(socket.AF_UNIX)\n"
         "except PermissionError:\n pass\nelse:\n raise RuntimeError('Host Unix sockets remain accessible')\n"
         "s=socket.socket();s.settimeout(1)\n"

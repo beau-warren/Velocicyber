@@ -77,12 +77,12 @@ class ReviewGate:
         if self.record:
             self.record(row)
 
-    def stage(self, reply, request):
+    def stage(self, reply, request, *, summary_only=False):
         if reply.get("function_call"):
             raise ReviewStopped("Legacy function calls cannot bypass action review.")
         calls = reply.get("tool_calls") or []
         if not calls:
-            if self.execution_unresolved or self.active_commands:
+            if not summary_only and (self.execution_unresolved or self.active_commands):
                 raise ReviewStopped("The model ended with an execution still running or unconfirmed. Inspect its result before continuing.")
             return None
         if len(calls) != 1:
@@ -189,6 +189,7 @@ class ReviewGate:
                     elif re.search(r"Process exited with code -?\d+", prefix):
                         self.running_session = None
                         self.execution_unresolved = False
+                        self.active_commands.clear()
                 self.notify({"type": "cautious.action.result", "id": action["id"],
                              "tool": action["call"]["function"]["name"], "output": output})
 

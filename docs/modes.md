@@ -70,7 +70,7 @@ session. Existing assessments remain available through `/resume`.
 Direct agent networking is isolated; an inherited socket filter also blocks host
 Unix sockets and other socket families outside IPv4/IPv6. This mode requires Linux
 ARM64 or x86-64 with working user/network namespaces and seccomp. Local software
-that needs pathname Unix sockets will not work here; leave the mode when that
+that needs pathname Unix sockets or io_uring will not work here; leave the mode when that
 access is intended. Assessment HTTP(S) uses the controlled
 `velocicyber-net` helper; ordinary requests to an unverified target are blocked.
 Model-provider, GPU-management and dataset services retain their separate harness
