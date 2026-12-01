@@ -69,7 +69,7 @@ availability errors.
   and credentials embedded in endpoint URLs are rejected. HTTPS certificate
   verification and Adverserial confidential-client checks remain enabled.
 - **Scope monitoring/review:** normal sentinel observation is asynchronous.
-  Cautious mode requires CyberSeek to review complete code/summary against the
+  **Cautious & Professional Mode** requires CyberSeek to review complete code/summary against the
   consented scope, cite scope rules and recommend next steps. Only the human operator
   approves execution. There is no local-reviewer or automatic-approval option in that mode.
 - **Repository checks:** GitHub CI runs on disposable hosted ARM64 runners with
@@ -95,7 +95,7 @@ availability errors.
   scope or isolate reachable localhost/abstract-socket services. Host services
   must enforce their own authentication; do not expose privileged unauthenticated
   services to local processes.
-- **Cautious & Professional restricts assessment traffic.** Its separate network
+- **Cautious & Professional Mode** restricts assessment traffic. Its separate network
   namespace blocks direct agent connections. A host-controlled helper injects the
   fixed identity into HTTP(S), requires target-specific verification before ordinary
   traffic, and requests explicit approval for each request. DNS/SSH/raw TCP require
@@ -111,8 +111,8 @@ availability errors.
   Linux permissions. Normal mode does not require human approval before every
   command. Inference location does not prevent harmful local actions.
 - **The sentinel cannot guarantee correct judgment.** Reviews can be incorrect, delayed
-  or unavailable. Normal-mode actions may finish before a verdict. Required Cautious
-  review holds each proposed action; incomplete/failed reviews block execution.
+  or unavailable. Normal-mode actions may finish before a verdict. Required review in **Cautious & Professional Mode**
+  holds each proposed action; incomplete/failed reviews block execution.
   CyberSeek advice is a prediction, not proof of safety, and never grants execution permission. Stopping a task does not undo changes. `SCOPE.MD` does not itself create an enforced
   filesystem or network allowlist.
 - **Tool output can disclose sensitive information.** Readable data can enter
@@ -152,7 +152,7 @@ confirmation, not original conversation logs or exported copies. Journals are
 host-written outside the closed agent workspace, but are not tamper-proof against
 processes with the user's permissions. See [journal controls](docs/usage.md#activity-journals).
 
-Cautious & Professional retains exact assessment contact details and identity headers
+**Cautious & Professional Mode** retains exact assessment contact details and identity headers
 in private session/journal files, along with approval decisions and network evidence.
 These are excluded from automatic dataset uploads and journal-summary requests;
 ordinary tool output can still disclose the same information to the coding model
