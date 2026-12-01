@@ -157,8 +157,11 @@ class SessionStore:
                 or not (home / "system-prompt.md").resolve().is_relative_to(home)
             ):
                 raise ValueError("Saved engine history is missing or outside this conversation.")
-            uuid.UUID(metadata["thread_id"])
-            if not any(home.glob(f"sessions/**/rollout-*-{metadata['thread_id']}.jsonl")):
+            if metadata.get("thread_id"):
+                uuid.UUID(metadata["thread_id"])
+                if not any(home.glob(f"sessions/**/rollout-*-{metadata['thread_id']}.jsonl")):
+                    raise ValueError("The saved model conversation history is missing.")
+            elif metadata.get("mode") not in {"cautious-professional", "cautious-professional-pending"}:
                 raise ValueError("The saved model conversation history is missing.")
             conversation = Conversation(folder, lock, metadata)
             if metadata["status"] == "running":
@@ -175,7 +178,7 @@ class SessionStore:
                 if self.folder(path.parent.name) != path.parent or path.is_symlink():
                     continue
                 row = json.loads(path.read_text())
-                if row.get("thread_id") and row.get("schema_version") == 1:
+                if (row.get("thread_id") or row.get("mode") in {"cautious-professional", "cautious-professional-pending"}) and row.get("schema_version") == 1:
                     rows.append(row)
             except (ValueError, OSError):
                 continue

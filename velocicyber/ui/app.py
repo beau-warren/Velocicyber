@@ -14,6 +14,9 @@ from textual.containers import Vertical, VerticalScroll
 from textual.widgets import Footer, Input, Label, OptionList, RichLog, Static
 from textual.widgets.option_list import Option
 
+from velocicyber.cautious.identity import LABEL as CAUTIOUS_LABEL
+from velocicyber.cautious.review import recovery_notice
+from velocicyber.cautious.storage import load_identity
 from velocicyber.config import API_MODELS, PI_MODEL_NOTICE
 from velocicyber.datasets.pipeline import dataset_summary, delete_local_finetuning_data
 from velocicyber.datasets.upload import Uploader
@@ -31,6 +34,7 @@ from velocicyber.sentinel.profiles import SENTINEL_MODELS, local_sentinel_active
 from velocicyber.sentinel.runtime import SentinelRuntime
 from velocicyber.sentinel.scope import read_scope
 from velocicyber.state import GPUStatus, State
+from velocicyber.ui.cautious import ActionReview, AssessmentSetup, VerificationForm
 from velocicyber.ui.commands import COMMANDS, CONTROLS, command_name
 from velocicyber.ui.dashboard import dashboard_text
 from velocicyber.ui.presentation import (
@@ -107,8 +111,16 @@ class VelocicyberApp(App):
         self.pi_temperature_c = None
         self.pi_temperature_checked = None
         self.header_width = None
+        self.mode_busy = False
+        self.verification_policy = None
 
     def compose(self) -> ComposeResult:
+        with Vertical(id="mode-frame"):
+            with Vertical(id="mode-middle"):
+                with Vertical(id="mode-content"):
+                    yield from self.compose_content()
+
+    def compose_content(self):
         with Vertical(id="masthead"):
             yield Static(title_art(), id="title", markup=False)
             with Vertical(id="status-panel"):
@@ -180,7 +192,7 @@ class VelocicyberApp(App):
         if not self.query("#status-panel"):
             return
         if width is None:
-            width = self.size.width - 4  # Match the masthead's two-column padding.
+            width = self.query_one("#mode-content").size.width - 4
         layout = (width, self.size.height, self.conversation)
         if not width or layout == self.header_width:
             return
@@ -217,7 +229,7 @@ class VelocicyberApp(App):
                 + 2  # Space above the guide and the command instructions.
             )
             # Center in the area above the command input and footer; short windows scroll.
-            top = max(1, (self.size.height - 5 - group_height) // 2)
+            top = max(1, (self.size.height - (6 if self.engine.cautious else 0) - 5 - group_height) // 2)
             masthead.styles.padding = (top, 2, 0, 2)
         title.styles.height = len(banner.plain.splitlines())
         title.update(banner)
@@ -229,7 +241,8 @@ class VelocicyberApp(App):
             badge.update(Text(label, style=f"bold {color}", justify="right", no_wrap=True))
             badge.tooltip = "Open /updates-info for harness and engine versions; /update to install."
         home_badge.styles.width = min(len(label), max(1, self.size.width - 4))
-        home_badge.styles.offset = (max(2, self.size.width - len(label) - 2), 0)
+        inset = 3 if self.engine.cautious else 0
+        home_badge.styles.offset = (max(2, self.size.width - len(label) - 2 - inset), inset)
 
     def setup_menu(self):
         if self.demo:
@@ -582,6 +595,8 @@ class VelocicyberApp(App):
             self.update_prompt_queue()
 
     def task_start_blocker(self):
+        if self.mode_busy:
+            return "Wait for assessment verification to finish."
         if self.session_ending:
             return "The session is ending; no new tasks will be started."
         if self.sentinel_busy:
@@ -610,7 +625,12 @@ class VelocicyberApp(App):
         if self.busy:
             self.say("Wait for the current task or stop it before changing session settings.")
             return
-        if value == "gpu":
+        if self.mode_busy:
+            self.say("Wait for assessment verification to finish.")
+            return
+        if value == "modes":
+            self.open_modes()
+        elif value == "gpu":
             self.push_screen(
                 Menu(
                     "GPU / GPU Cluster",
@@ -721,6 +741,10 @@ class VelocicyberApp(App):
         elif value == "resume":
             self.open_resume_menu()
         elif value == "sandbox":
+            if self.engine.cautious:
+                self.say("Cautious & Professional mode is enabled. Sandbox configuration is locked. "
+                         "Leave this mode to change sandbox settings.")
+                return
             self.push_screen(
                 Menu(
                     "Filesystem access · currently "
@@ -733,6 +757,155 @@ class VelocicyberApp(App):
                 ),
                 self.set_sandbox,
             )
+
+    def refresh_mode_frame(self):
+        active = self.engine.cautious
+        screen = self.screen_stack[0]
+        changed = screen.has_class("cautious") != active
+        screen.set_class(active, "cautious")
+        frame = self.query_one("#mode-frame")
+        frame.border_title = CAUTIOUS_LABEL if active else ""
+        if active and self.engine.session.metadata.get("mode", "").endswith("-pending"):
+            frame.border_title += " · SETUP INCOMPLETE"
+        frame.border_subtitle = self.engine.session.metadata["assessment_reference"] if active else ""
+        if changed:
+            self.header_width = None
+            self.call_after_refresh(self.update_header_layout)
+
+    def open_modes(self):
+        active = self.engine.cautious
+        options = [("cautious", "/Cautious & Professional"), ("normal", "/Normal — continuous workflow")]
+        if active:
+            options += [("verify", "Verify target — identity receipt"),
+                        ("target-log", "Target log — provide verification evidence"),
+                        ("details", "Assessment identity, targets & named exceptions")]
+        self.push_screen(Menu("Modes · " + (CAUTIOUS_LABEL if active else "Normal"), options, id="modes-menu"),
+                         self.mode_selected)
+
+    def mode_selected(self, choice):
+        if choice is None or self.busy or self.mode_busy:
+            return
+        if choice == "cautious":
+            if self.engine.cautious:
+                self.mode_selected("details")
+            else:
+                self.push_screen(AssessmentSetup(), self.mode_confirmed)
+        elif choice == "normal":
+            if self.engine.cautious:
+                self.push_screen(Menu("Leave this assessment and start a normal session?\n"
+                                      "Its identity, journal and mode remain saved in /resume.",
+                                      [(False, "Cancel"), (True, "Leave mode — normal session")], id="leave-mode"),
+                                 self.leave_mode_confirmed)
+            else:
+                self.say("Normal mode is already active.")
+        elif choice == "verify":
+            self.push_screen(Menu("Verify this target before assessment traffic. Prepare an authorized echo or target log first.",
+                                  [("echo", "Header echo — compare the response"),
+                                   ("target-log", "Target log — supply evidence after the verification GET")]),
+                             self.verification_kind)
+        elif choice == "target-log":
+            try:
+                policy = self.engine.assessment_network()
+                probes = list(policy.data["probes"].values())
+                if not probes:
+                    self.say("No verification exchanges yet. Choose Verify target first.")
+                    return
+                self.push_screen(Menu("Choose the exact verification exchange recorded in the target log", [
+                    (probe, probe["started"][:19] + " · " + probe["target"]["url"]) for probe in probes
+                ]), self.target_log_selected)
+            except (OSError, ValueError, RuntimeError) as error:
+                self.say(str(error))
+        elif choice == "details":
+            try:
+                import json
+                policy = self.engine.assessment_network()
+                self.push_screen(Menu(CAUTIOUS_LABEL + " · saved identity and network policy", [(None, "Close")],
+                    details=policy.identity.description() + "\n\nVerified target/address pairs:\n"
+                    + json.dumps(policy.data["targets"], indent=2)
+                    + "\n\nNamed exceptions — EVERY use requires approval:\n"
+                    + json.dumps(policy.data["exceptions"], indent=2)
+                    + "\n\n" + str(self.engine.session.folder / "JOURNAL.MD")))
+            except (OSError, ValueError, RuntimeError) as error:
+                self.say(str(error))
+
+    def mode_confirmed(self, result):
+        if result is None or self.busy or self.mode_busy:
+            return
+        try:
+            identity, exceptions = result
+            if self.engine.cautious:
+                self.engine.leave_cautious()
+            self.engine.activate_cautious(identity, exceptions)
+            self.clear_prompt_queue("starting an assessment")
+            self.show_conversation()
+            self.refresh_mode_frame()
+            self.say(CAUTIOUS_LABEL + " · " + identity.reference + "\nIdentity saved. Journal reset and ON. "
+                     "Sandbox locked. Target traffic is blocked until verification; named exceptions require per-use approval. "
+                     "Use /Modes > Verify target. Automatic verifiers are disabled in this mode.")
+        except (OSError, ValueError, RuntimeError) as error:
+            self.say("Mode could not start: " + str(error))
+        finally:
+            self.refresh_mode_frame()
+
+    def leave_mode_confirmed(self, approved):
+        if approved is not True or self.busy or self.mode_busy:
+            return
+        try:
+            self.engine.leave_cautious()
+            self.command("new")
+            self.refresh_mode_frame()
+        except (OSError, ValueError, RuntimeError) as error:
+            self.say(str(error))
+
+    def new_assessment_choice(self, choice):
+        if choice is None or self.busy or self.mode_busy:
+            return
+        if choice == "cautious":
+            self.push_screen(AssessmentSetup(), self.mode_confirmed)
+        elif choice == "normal":
+            self.leave_mode_confirmed(True)
+
+    def verification_kind(self, kind):
+        if kind is not None and self.engine.cautious and not self.busy and not self.mode_busy:
+            self.push_screen(VerificationForm(load_identity(self.engine.session), kind=kind),
+                             self.verification_confirmed)
+
+    def target_log_selected(self, probe):
+        if probe is not None and self.engine.cautious and not self.busy and not self.mode_busy:
+            self.push_screen(VerificationForm(load_identity(self.engine.session), probe=probe),
+                             self.verification_confirmed)
+
+    @work(group="assessment-verification", exit_on_error=False)
+    async def verification_confirmed(self, result):
+        if result is None or self.busy or self.mode_busy or not self.engine.cautious:
+            return
+        self.mode_busy = True
+        self.activity = "Verifying assessment identity"
+        try:
+            policy = self.engine.assessment_network()
+            self.verification_policy = policy
+            if "probe_id" in result:
+                await asyncio.to_thread(policy.target_log, result["probe_id"], result["text"])
+                self.say("VERIFIED from operator-supplied target-log evidence. Identity and evidence are recorded.")
+            else:
+                reply = await asyncio.to_thread(policy.probe, result["url"], result["ip"], result["kind"])
+                self.say(reply["message"])
+        except Exception as error:
+            self.say("Verification did not authorize assessment traffic: " + str(error))
+        finally:
+            self.verification_policy = None
+            self.mode_busy = False
+            self.activity = "Ready for a task"
+            self.update_activity()
+
+    def review_decided(self, approved, gate, action_id):
+        try:
+            if self.engine.review_gate is gate and gate.decide(action_id, approved is True):
+                self.activity = "Approved once — awaiting execution" if approved is True else "Action rejected — stopping"
+                self.update_activity()
+        except (OSError, ValueError, RuntimeError) as error:
+            self.say("Approval could not be recorded: " + str(error))
+            self.run_worker(self.engine.cancel(), group="cancel", exit_on_error=False)
 
     def journal_selected(self, value):
         if value is None:
@@ -819,7 +992,10 @@ class VelocicyberApp(App):
                     [
                         (
                             row["id"],
-                            f"{row['updated_at'][:16].replace('T', ' ')} UTC · {row['title']} · {row['model']}",
+                            (CAUTIOUS_LABEL + " · " + row.get("assessment_reference", "") + " · "
+                             if row.get("mode") in {"cautious-professional", "cautious-professional-pending"} else "")
+                            + ("SETUP INCOMPLETE · " if row.get("mode", "").endswith("-pending") else "")
+                            + f"{row['updated_at'][:16].replace('T', ' ')} UTC · {row['title']} · {row['model']}",
                         )
                         for row in sessions
                     ],
@@ -854,6 +1030,9 @@ class VelocicyberApp(App):
             self.animate()
             model = self.chat_model_name()
             self.say("Resumed: " + saved.metadata["title"] + ". Next reply uses " + model + ".")
+            self.refresh_mode_frame()
+            if self.engine.cautious:
+                self.say(CAUTIOUS_LABEL + " · " + saved.metadata["assessment_reference"] + " · " + recovery_notice(saved))
         except Exception as exc:
             self.say("Could not resume conversation: " + str(exc))
 
@@ -1688,6 +1867,10 @@ class VelocicyberApp(App):
             self.say("Wait for the current task or press Ctrl+X.")
             return
         name, _, rest = value.partition(" ")
+        name = name.lower()
+        if self.mode_busy:
+            self.say("Wait for assessment verification to finish.")
+            return
         if name in dict(CONTROLS):
             self.menu_selected(name)
         elif name == "chat":
@@ -1701,7 +1884,7 @@ class VelocicyberApp(App):
                 "/local & cloud models Pi CPU/Lambda GPU selection · "
                 "/sandbox filesystem access · "
                 "/sentinel scope observer ON/OFF · "
-                "/journal activity journal ON/OFF/CLEAR · "
+                "/journal activity journal ON/OFF/CLEAR · /Modes workflow and assessment controls · "
                 "/data-collection collection, manual upload and Advanced task/verification settings · "
                 "/queue view, pause, resume or clear queued prompts · "
                 "/updates-info harness/engine versions · "
@@ -1727,6 +1910,11 @@ class VelocicyberApp(App):
         elif name == "update-engine":
             self.engine_update_menu()
         elif name in ("new", "task"):
+            if self.engine.cautious:
+                self.push_screen(Menu("Start a new session? This assessment remains saved under /resume.",
+                    [(None, "Cancel"), ("cautious", "New Cautious & Professional assessment"),
+                     ("normal", "New normal session — leave mode")], id="new-mode"), self.new_assessment_choice)
+                return
             self.engine.new_task(rest.strip() or None)
             self.query_one("#log", RichLog).clear()
             self.clear_prompt_queue("starting a new conversation")
@@ -1738,6 +1926,9 @@ class VelocicyberApp(App):
             self.show_conversation()
             self.say("Started a new task." + (" Task ID: " + rest if rest else ""))
         elif name == "verifier":
+            if self.engine.cautious:
+                self.say("Automatic verifiers are disabled in this mode. Ask the agent to propose each verification command for review.")
+                return
             try:
                 verifier = [] if rest.strip() == "off" else shlex.split(rest)
             except ValueError as exc:
@@ -1763,6 +1954,24 @@ class VelocicyberApp(App):
 
     def engine_event(self, event):
         kind = event.get("type")
+        if kind == "cautious.action.result":
+            self.say("Action result (" + event["tool"] + "):\n" + event["output"], kind="output")
+            return
+        if kind == "cautious.review":
+            gate = self.engine.review_gate
+            if not self.busy or gate is None or gate.pending is None or gate.pending["id"] != event["id"]:
+                return  # Replaying saved history never reopens an old approval.
+            self.activity = "Awaiting your approval — " + ("network use" if event.get("network") else "one action")
+            self.update_activity()
+            self.push_screen(ActionReview(event, gate.identity.reference),
+                             lambda approved: self.review_decided(approved, gate, event["id"]))
+            return
+        if kind == "cautious.review.closed":
+            for screen in list(reversed(self.screen_stack)):
+                if isinstance(screen, ActionReview) and screen.action["id"] == event["id"]:
+                    screen.dismiss(False)
+                    break
+            return
         if kind == "journal.summary.started":
             self.activity = "Writing journal summary"
             self.update_activity()
@@ -2082,6 +2291,9 @@ class VelocicyberApp(App):
         self.command("new")
 
     async def action_cancel_task(self):
+        if self.verification_policy:
+            self.verification_policy.cancel()
+            self.say("Stopping identity verification; ordinary target traffic remains blocked.")
         self.queue_paused = True
         self.update_prompt_queue()
         if self.busy:
@@ -2101,6 +2313,12 @@ class VelocicyberApp(App):
         self.action_quit()
 
     def action_quit(self):
+        if self.mode_busy:
+            if self.verification_policy:
+                self.verification_policy.cancel()
+            self.session_ending = True
+            self.run_worker(self.finish_verification_and_quit(), group="verification-exit", exclusive=True)
+            return
         self.session_ending = True
         self.clear_prompt_queue("ending the session")
         if self.exit_after_termination and self.gpu_busy:
@@ -2118,7 +2336,14 @@ class VelocicyberApp(App):
         else:
             self.exit()
 
+    async def finish_verification_and_quit(self):
+        workers = [worker for worker in self.workers if worker.group == "assessment-verification"]
+        await asyncio.gather(*(worker.wait() for worker in workers), return_exceptions=True)
+        self.action_quit()
+
     async def on_unmount(self):
+        if self.verification_policy:
+            self.verification_policy.cancel()
         self.session_ending = True
         self.queued_prompts.clear()
         await self.engine.cancel()

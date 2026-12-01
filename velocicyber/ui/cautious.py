@@ -1,0 +1,225 @@
+"""Deliberate assessment setup and per-action review, without implicit approval."""
+
+import json
+import unicodedata
+
+from textual import on
+from textual.binding import Binding
+from textual.containers import Horizontal, Vertical, VerticalScroll
+from textual.screen import ModalScreen
+from textual.widgets import Button, Input, Label, Static, TextArea
+
+from velocicyber.cautious.identity import FIELDS, LABEL, AssessmentIdentity
+from velocicyber.cautious.network import exception_list, target
+
+
+class AssessmentSetup(ModalScreen):
+    DEFAULT_CSS = """
+    AssessmentSetup { align: center middle; background: #000000 75%; }
+    AssessmentSetup > Vertical { width: 96%; max-width: 115; height: 92%;
+        background: #000000; border: solid #00cfff; padding: 0 1; }
+    AssessmentSetup Label { height: auto; color: #39ff14; }
+    AssessmentSetup #assessment-fields { height: 1fr; }
+    AssessmentSetup Input { height: 3; margin: 0; border: tall #ff39c8; background: #000000; }
+    AssessmentSetup TextArea { height: 1fr; display: none; background: #000000; color: #e3ffe7; }
+    AssessmentSetup #assessment-exceptions { display: block; height: 7; }
+    AssessmentSetup #assessment-error { height: auto; color: #ff5555; }
+    AssessmentSetup Horizontal { height: 3; }
+    AssessmentSetup Button { min-width: 12; margin-right: 1; background: #000000; color: #39ff14; }
+    """
+    BINDINGS = [Binding("escape", "dismiss(None)", "Cancel", priority=True)]
+
+    def __init__(self):
+        super().__init__(id="assessment-setup")
+        self.identity = None
+        self.exceptions = []
+
+    def compose(self):
+        with Vertical():
+            yield Label(LABEL, markup=False)
+            yield Label("All six fields are required. Review the stored identity before confirming.", markup=False)
+            with VerticalScroll(id="assessment-fields"):
+                for key, label in FIELDS:
+                    yield Label(label, markup=False)
+                    yield Input(id="assessment-" + key)
+                yield Label("Named network exceptions (JSON list, at most 16). [] means none.", markup=False)
+                yield Label('Each: name, protocol (ssh/tcp/dns), ip, port, purpose. DNS also: query, query_type (A/AAAA).', markup=False)
+                yield TextArea("[]", id="assessment-exceptions", soft_wrap=True, tab_behavior="focus")
+                yield Label("Names are not permissions: every use waits for explicit approval.", markup=False)
+            yield TextArea("", id="assessment-preview", read_only=True, soft_wrap=True)
+            yield Static("", id="assessment-error", markup=False)
+            with Horizontal():
+                yield Button("Review identity", id="assessment-confirm")
+                yield Button("Edit", id="assessment-edit", disabled=True)
+                yield Button("Cancel", id="assessment-cancel")
+
+    def on_mount(self):
+        self.query_one("#assessment-company", Input).focus()
+
+    @on(Button.Pressed)
+    def pressed(self, event):
+        event.stop()
+        if event.button.id == "assessment-cancel":
+            self.dismiss(None)
+        elif event.button.id == "assessment-edit":
+            self.identity = None
+            self.query_one("#assessment-fields").display = True
+            self.query_one("#assessment-preview").display = False
+            self.query_one("#assessment-confirm", Button).label = "Review identity"
+            self.query_one("#assessment-edit", Button).disabled = True
+            self.query_one("#assessment-company", Input).focus()
+        elif event.button.id == "assessment-confirm":
+            if self.identity is not None:
+                self.dismiss((self.identity, self.exceptions))
+                return
+            try:
+                exceptions = exception_list(json.loads(self.query_one("#assessment-exceptions", TextArea).text))
+                identity = AssessmentIdentity.create({
+                    key: self.query_one("#assessment-" + key, Input).value for key, _ in FIELDS
+                })
+            except ValueError as exc:
+                self.query_one("#assessment-error", Static).update(str(exc))
+                return
+            self.identity, self.exceptions = identity, exceptions
+            self.query_one("#assessment-error", Static).update("")
+            self.query_one("#assessment-fields").display = False
+            preview = self.query_one("#assessment-preview", TextArea)
+            preview.load_text(self.identity.description() + "\n\nDeclared exceptions (not approvals):\n"
+                              + json.dumps(self.exceptions, indent=2) + (
+                "\n\nConfirming activates the mode, turns the journal ON, and clears this session's "
+                "existing journal. Original conversation logs remain. Every proposed action needs "
+                "fresh approval. Filesystem/network sandbox settings are locked; an external "
+                "workspace returns to the default workspace. Automatic verifiers are disabled; "
+                "ask the model to propose each verification command for review. Identity starts "
+                "UNVERIFIED; stored values are not proof that a "
+                "target received them.\n"
+            ))
+            preview.display = True
+            self.query_one("#assessment-confirm", Button).label = "Confirm mode"
+            self.query_one("#assessment-edit", Button).disabled = False
+            self.query_one("#assessment-cancel", Button).focus()
+
+
+class ActionReview(ModalScreen):
+    DEFAULT_CSS = """
+    ActionReview { align: center middle; background: #000000 85%; }
+    ActionReview > Vertical { width: 96%; height: 94%; border: solid #00cfff; background: #000000; padding: 0 1; }
+    ActionReview Label { height: auto; color: #39ff14; }
+    ActionReview #action-summary { height: auto; max-height: 30%; color: #ff39c8; }
+    ActionReview TextArea { height: 1fr; background: #000000; color: #d0d0d0; border: solid #39ff14; }
+    ActionReview #action-digest { height: auto; color: #00cfff; }
+    ActionReview Horizontal { height: 3; }
+    ActionReview Button { min-width: 14; margin-right: 1; background: #000000; color: #39ff14; }
+    """
+    BINDINGS = [Binding("escape", "dismiss(False)", "Reject", priority=True)]
+
+    def __init__(self, action, reference):
+        super().__init__(id="action-review")
+        self.action, self.reference = action, reference
+
+    def compose(self):
+        with Vertical():
+            yield Label(LABEL + " · " + self.reference, markup=False)
+            yield Label("Proposed action — has not executed. Review the purpose AND all arguments.", markup=False)
+            with VerticalScroll(id="action-summary"):
+                summary = "".join(
+                    f"\\u{ord(char):04x}" if unicodedata.category(char).startswith("C") and char not in "\n\t" else char
+                    for char in self.action["summary"]
+                )
+                yield Static(summary, markup=False)
+            yield TextArea(json.dumps(self.action["call"], indent=2),
+                           id="action-code", read_only=True, soft_wrap=True)
+            yield Static("Exact call SHA-256: " + self.action["sha256"], id="action-digest", markup=False)
+            yield Label("Approve only this invocation; scripts may contain multiple commands. Esc rejects.", markup=False)
+            with Horizontal():
+                yield Button("Reject / stop", id="action-reject")
+                yield Button("Approve once", id="action-approve")
+
+    def on_mount(self):
+        self.query_one("#action-reject", Button).focus()
+
+    @on(Button.Pressed)
+    def pressed(self, event):
+        event.stop()
+        self.dismiss(event.button.id == "action-approve")
+
+
+class VerificationForm(ModalScreen):
+    DEFAULT_CSS = """
+    VerificationForm { align: center middle; background: #000000 80%; }
+    VerificationForm > Vertical { width: 96%; max-width: 115; height: 90%;
+        background: #000000; border: solid #00cfff; padding: 0 1; }
+    VerificationForm Label { height: auto; color: #39ff14; }
+    VerificationForm Input { height: 3; border: tall #ff39c8; background: #000000; }
+    VerificationForm TextArea { height: 1fr; min-height: 4; background: #000000; color: #e3ffe7; }
+    VerificationForm #verification-error { height: auto; color: #ff5555; }
+    VerificationForm Horizontal { height: 3; }
+    VerificationForm Button { min-width: 12; margin-right: 1; background: #000000; color: #39ff14; }
+    """
+    BINDINGS = [Binding("escape", "dismiss(None)", "Cancel", priority=True)]
+
+    def __init__(self, identity, *, kind="echo", probe=None):
+        super().__init__(id="verification-form")
+        self.identity, self.kind, self.probe = identity, kind, probe
+        self.reviewed = None
+
+    def compose(self):
+        with Vertical():
+            yield Label("Target identity verification · " + self.identity.reference, markup=False)
+            if self.probe:
+                yield Label("Paste an actual target log as JSON: url, received_at (UTC ending Z), headers.\n"
+                            "Only confirm if this came from the target's logs. Model-generated text is not evidence.", markup=False)
+                yield Label("Probe: " + self.probe["id"] + " · " + self.probe["target"]["url"], markup=False)
+                yield TextArea("", id="verification-body", soft_wrap=True, tab_behavior="focus")
+            else:
+                yield Label("Use an authorized endpoint with a working header echo or accessible target log.\n"
+                            "This approves one verification-only GET. Ordinary assessment traffic remains blocked.", markup=False)
+                yield Label("Verification URL", markup=False)
+                yield Input(id="verification-url")
+                yield Label("Pinned target IP (no automatic DNS)", markup=False)
+                yield Input(id="verification-ip")
+                yield TextArea("", id="verification-body", read_only=True, soft_wrap=True)
+            yield Static("", id="verification-error", markup=False)
+            with Horizontal():
+                yield Button("Review evidence" if self.probe else "Review request", id="verification-confirm")
+                yield Button("Cancel", id="verification-cancel")
+
+    def on_mount(self):
+        self.query_one("#verification-body" if self.probe else "#verification-url").focus()
+
+    @on(Button.Pressed)
+    def pressed(self, event):
+        event.stop()
+        if event.button.id == "verification-cancel":
+            self.dismiss(None)
+            return
+        if self.reviewed is not None:
+            self.dismiss(self.reviewed)
+            return
+        try:
+            if self.probe:
+                body = self.query_one("#verification-body", TextArea)
+                value = json.loads(body.text)
+                if not isinstance(value, dict) or not all(k in value for k in ("url", "received_at", "headers")):
+                    raise ValueError("Evidence needs url, received_at, and received request headers.")
+                self.reviewed = {"probe_id": self.probe["id"], "text": body.text}
+                body.read_only = True
+            else:
+                url = self.query_one("#verification-url", Input).value
+                ip = self.query_one("#verification-ip", Input).value
+                destination = target(url, ip)
+                self.identity.check_window()
+                self.reviewed = {"url": destination["url"], "ip": destination["ip"], "kind": self.kind}
+                self.query_one("#verification-url", Input).disabled = True
+                self.query_one("#verification-ip", Input).disabled = True
+                self.query_one("#verification-body", TextArea).load_text(json.dumps({
+                    "summary": "Send one GET to verify the exact assessment identity at this endpoint.",
+                    "request": {"method": "GET", "url": destination["url"], "connect_ip": destination["ip"],
+                                "headers": self.identity.headers(), "follow_redirects": False},
+                    "evidence_method": self.kind,
+                }, indent=2))
+            self.query_one("#verification-error", Static).update("")
+            self.query_one("#verification-confirm", Button).label = "Confirm target log" if self.probe else "Approve verification GET"
+            self.query_one("#verification-cancel", Button).focus()
+        except (ValueError, TypeError) as error:
+            self.query_one("#verification-error", Static).update(str(error))

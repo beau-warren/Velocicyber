@@ -88,17 +88,25 @@ availability errors.
   history is also accessible. Closing access does not erase data previously read
   in Open mode or remove it from saved/model context. Symlinks to unmounted host
   files do not grant access; select the project root if parent files are needed.
-- **Networking is a separate boundary.** The outer sandbox shares the host network
+- **Normal-mode networking is a separate boundary.** The outer sandbox shares the host network
   so API/Pi/Lambda inference bridges continue working. This does not enforce target
   scope or isolate reachable localhost/abstract-socket services. Host services
   must enforce their own authentication; do not expose privileged unauthenticated
   services to local processes.
+- **Cautious & Professional restricts assessment traffic.** Its separate network
+  namespace blocks direct agent connections. A host-controlled helper injects the
+  fixed identity into HTTP(S), requires target-specific verification before ordinary
+  traffic, and requests explicit approval for each request. DNS/SSH/raw TCP require
+  a narrowly named exception and fresh approval on every use. The catalog and
+  journal cannot grant permission. The filesystem sandbox stays closed and locked;
+  model-provider/cloud-management traffic remains separate. See the
+  [mode workflow and limitations](docs/modes.md).
 - **This is not a virtual machine.** Bubblewrap shares the host kernel, and system
   program trees are visible read-only. Kernel/runtime vulnerabilities and resource
   exhaustion remain possible; workspace writes can still destroy shared project
   files. Keep backups and update the operating system and isolation tools.
 - **Open mode grants account-level access.** Executed commands receive the user's
-  Linux permissions. The harness does not require human approval before every
+  Linux permissions. Normal mode does not require human approval before every
   command. Inference location does not prevent harmful local actions.
 - **The sentinel cannot guarantee prevention.** Reviews can be incorrect, delayed
   or unavailable. Actions may finish before a verdict, and stopping a task does
@@ -136,6 +144,15 @@ model summaries are unverified. CLEAR deletes only journal records after
 confirmation, not original conversation logs or exported copies. Journals are
 host-written outside the closed agent workspace, but are not tamper-proof against
 processes with the user's permissions. See [journal controls](docs/usage.md#activity-journals).
+
+Cautious & Professional retains exact assessment contact details and identity headers
+in private session/journal files, along with approval decisions and network evidence.
+These are excluded from automatic dataset uploads and journal-summary requests;
+ordinary tool output can still disclose the same information to the coding model
+or enabled collection. Its journal cannot be disabled or cleared while active.
+A verified echo/log proves receipt only to the assurance of that source; an operator
+log is explicitly labeled as supplied by the operator. Neither evidence nor an
+approval proves legal authorization or the safety of all effects in an approved script.
 
 A confirmed upload permits cleanup of its local collected records. Conversation history and other runtime diagnostics have separate retention. Sentinel predictions need independent review before use as supervised labels.
 

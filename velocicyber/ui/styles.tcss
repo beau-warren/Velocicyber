@@ -17,7 +17,7 @@ Menu { background: transparent; }
 #dashboard { width: 100%; height: auto; background: #000000;
     text-wrap: nowrap; text-overflow: ellipsis; }
 #content { height: 1fr; layers: transcript home; }
-#main-menu { layer: home; position: absolute; width: 100vw; height: 100%;
+#main-menu { layer: home; position: absolute; width: 100%; height: 100%;
     padding: 0 2; background: #000000; align: center top; }
 #home-copy { height: auto; max-width: 100%; }
 #status-guide { height: auto; margin-top: 1; text-align: left; }
@@ -47,3 +47,9 @@ Menu { background: transparent; }
 #prompt:focus { border: tall #ff39c8; background-tint: transparent; }
 Footer { background: #000000; color: #39ff14; }
 FooterKey > .footer-key--key { background: #000000; color: #ff39c8; }
+
+#mode-frame, #mode-middle, #mode-content { width: 100%; height: 100%; padding: 0; margin: 0; }
+.cautious #mode-frame { border: solid #00cfff 75%; border-title-align: center;
+    border-title-color: #00cfff; border-title-style: bold; border-subtitle-color: #39ff14; }
+.cautious #mode-middle { border: solid #ff39c8 65%; }
+.cautious #mode-content { border: solid #39ff14 55%; }

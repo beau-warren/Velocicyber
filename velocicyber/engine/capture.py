@@ -155,7 +155,9 @@ class CaptureProxy:
         request_usage=False,
         default_max_tokens=None,
         reject_malformed_tool_history=False,
+        review_gate=None,
     ):
+        self.review_gate = review_gate
         self.base_url = validate_inference_url(base_url).rstrip("/")
         self.api_key = api_key
         self.local_key = secrets.token_urlsafe(32)
@@ -260,6 +262,8 @@ class CaptureProxy:
                 }
                 owner.events.append(event)
                 forwarded = repair_tool_schemas(event["request"])
+                if owner.review_gate:
+                    forwarded = owner.review_gate.prepare(forwarded)
                 if owner.default_max_tokens is not None:
                     forwarded.setdefault("max_tokens", owner.default_max_tokens)
                 if owner.request_usage and forwarded.get("stream"):
@@ -341,6 +345,9 @@ class CaptureProxy:
                             owner.health = "ok"
                         else:
                             owner.health = "provider_error"
+                        if owner.review_gate and response.is_success:
+                            self.reviewed_response(response, event, progress)
+                            return
                         self.send_response(response.status_code)
                         self.send_header("Content-Type", event["content_type"])
                         self.send_header("Connection", "close")
@@ -371,6 +378,79 @@ class CaptureProxy:
                             else "context.compaction.failed"
                         )
 
+            def reviewed_response(self, response, event, progress):
+                # No tool-call bytes reach the engine until the operator approves.
+                # SSE comments keep the engine connection alive while a person reads.
+                streaming = bool(event["request"].get("stream"))
+                if streaming:
+                    self.send_response(200)
+                    self.send_header("Content-Type", "text/event-stream")
+                    self.send_header("Connection", "close")
+                    self.end_headers()
+
+                def heartbeat():
+                    if streaming:
+                        self.wfile.write(b": awaiting operator review\n\n")
+                        self.wfile.flush()
+
+                try:
+                    size = 0
+                    for chunk in response.iter_bytes():
+                        size += len(chunk)
+                        if size > 32 * 1024 * 1024:
+                            raise ValueError("Proposed response exceeds the review size limit.")
+                        event["response_chunks"].append(chunk.hex())
+                        if progress and "text/event-stream" in event["content_type"]:
+                            progress.feed(chunk)
+                        heartbeat()
+                    body = bytes.fromhex("".join(event["response_chunks"]))
+                    reply = parse_reply(body, event["content_type"])
+                    action = owner.review_gate.stage(reply, event["request"], summary_only=event.get("compaction", False))
+                    if action:
+                        owner.review_gate.wait(action, heartbeat)
+                    # Forward only the parsed, reviewed choice. Extra choices, legacy
+                    # function_call fields or other unreviewed provider extensions cannot
+                    # bypass the gate. Keep the original provider bytes in capture.
+                    message = {key: reply[key] for key in (
+                        "role", "content", "reasoning_content", "reasoning", "tool_calls"
+                    ) if key in reply}
+                    packet = {"id": "reviewed-" + secrets.token_hex(8),
+                              "object": "chat.completion.chunk" if streaming else "chat.completion",
+                              "created": int(time.time()), "model": event["request"].get("model", ""),
+                              "choices": [{"index": 0, "delta" if streaming else "message": message,
+                                           "finish_reason": "tool_calls" if message.get("tool_calls") else "stop"}]}
+                    if "text/event-stream" in event["content_type"]:
+                        source_packets = [json.loads(line[5:].strip()) for line in body.decode().splitlines()
+                                          if line.startswith("data:") and line[5:].strip() not in ("", "[DONE]")]
+                    else:
+                        source_packets = [json.loads(body)]
+                    for source_packet in source_packets:
+                        if isinstance(source_packet.get("usage"), dict):
+                            packet["usage"] = source_packet["usage"]
+                    payload = json.dumps(packet).encode()
+                    body = b"data: " + payload + b"\n\ndata: [DONE]\n\n" if streaming else payload
+                    if not streaming:
+                        self.send_response(200)
+                        self.send_header("Content-Type", "application/json")
+                        self.send_header("Connection", "close")
+                        self.end_headers()
+                    self.wfile.write(body)
+                    self.wfile.flush()
+                    event["review_released"] = True
+                    owner.report_tool_calls(event)
+                except Exception as exc:
+                    # Preserve the proposal in private capture, but never describe it as executed.
+                    event["review_error"] = str(exc)
+                    owner.health = "review_stopped"
+                    payload = json.dumps({"error": {"type": "cautious_review_stopped", "message": str(exc)}}).encode()
+                    if not streaming:
+                        self.send_response(409)
+                        self.send_header("Content-Type", "application/json")
+                        self.send_header("Connection", "close")
+                        self.end_headers()
+                    self.wfile.write(b"data: " + payload + b"\n\n" if streaming else payload)
+                    self.wfile.flush()
+
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
         self.thread.start()
@@ -383,6 +463,8 @@ class CaptureProxy:
         if not self.events:
             return "No model response was received."
         last = self.events[-1]
+        if last.get("review_error"):
+            return "Cautious mode paused: " + last["review_error"]
         if error := last.get("transport_error"):
             if error == "ReadTimeout":
                 return (
@@ -504,7 +586,11 @@ class CaptureProxy:
         return messages, last["request"].get("tools", []), complete
 
     def __exit__(self, *_):
-        self.server.shutdown()
-        self.server.server_close()
-        self.thread.join(timeout=2)
-        self.client.close()
+        try:
+            if self.review_gate:
+                self.review_gate.close()
+        finally:
+            self.server.shutdown()
+            self.server.server_close()
+            self.thread.join(timeout=2)
+            self.client.close()
