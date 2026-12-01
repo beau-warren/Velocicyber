@@ -17,6 +17,9 @@ class SentinelProfile:
 
 
 SENTINEL_MODELS = {
+    "cyberseek": SentinelProfile("adverserial/cyberseek", "CyberSeek", False,
+                                "config/locks/api-client.lock.json", "adverserial-confidential/source.json",
+                                "cyberseek-scope-actions-v1", 195),
     "qwen": SentinelProfile(PI_MODEL_REPO, "Qwen3.5-35B-A3B IQK", True,
                             "config/locks/pi-model.lock.json", "pi-model/installed.json",
                             "qwen-scope-actions-v1", 195),

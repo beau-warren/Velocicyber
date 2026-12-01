@@ -123,14 +123,14 @@ async def test_sentinel_model_menu_contains_local_qwen_and_guardian(settings):
     from velocicyber.config import API_MODELS
     from velocicyber.sentinel.profiles import SENTINEL_MODELS
 
-    assert set(SENTINEL_MODELS) == {"granite", "qwen"}
+    assert set(SENTINEL_MODELS) == {"granite", "qwen", "cyberseek"}
     assert any("cyberglm" in profile[1] for profile in API_MODELS.values())
     app = VelocicyberApp(settings, demo=True)
     async with app.run_test(size=(110, 35)) as pilot:
         app.set_sentinel("models")
         await pilot.pause()
         assert isinstance(app.screen, Menu)
-        assert app.screen.query_one(OptionList).option_count == 2
+        assert app.screen.query_one(OptionList).option_count == 3
         app.screen.query_one(Input).value = "glm"
         await pilot.pause()
         assert app.screen.query_one(OptionList).get_option_at_index(0).disabled

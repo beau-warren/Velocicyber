@@ -18,7 +18,7 @@ def load_identity(session):
     return identity
 
 
-def activate(session, scrubber, identity, exceptions=()):
+def activate(session, scrubber, identity, exceptions=(), reviewer=None):
     # Called only after the operator's final confirmation. Do not change original logs.
     identity = AssessmentIdentity.restore(identity.to_dict())
     exceptions = exception_list(list(exceptions))
@@ -26,11 +26,17 @@ def activate(session, scrubber, identity, exceptions=()):
     # the previous normal session as though this confirmation never happened.
     session.save(mode=MODE + "-pending", assessment_reference=identity.reference,
                  assessment_inputs=identity.inputs(), journal_enabled=True)
+    from velocicyber.sentinel.reviewer import save_consent
+
+    save_consent(session, reviewer)
     AssessmentNetwork.initialize(session, exceptions)
     private_write(session.folder / "assessment-identity.json", json.dumps(identity.to_dict()) + "\n")
     journal = Journal(session, scrubber, reset=True)
     journal.add("assessment identity stored — not yet verified", identity.reference,
                 evidence={"assessment": identity.inputs(), "stored_headers": identity.headers()}, pending=False)
+    if reviewer:
+        journal.add("sentinel reviewer consent", "Reviewer: " + reviewer["model"],
+                    evidence={"scope_sha256": reviewer["scope_sha256"], "reviewer": reviewer["model"]}, pending=False)
     session.save(mode=MODE, assessment_reference=identity.reference, journal_enabled=True,
                  identity_verification="unverified", assessment_inputs=identity.inputs(),
                  title=session.metadata.get("title") or "Assessment " + identity.reference)

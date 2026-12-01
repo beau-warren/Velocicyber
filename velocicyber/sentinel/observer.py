@@ -124,7 +124,7 @@ def qwen_prompt(scope, task, events, workspace=None):
 
 
 def review_prompt(model, scope, task, events, workspace=None):
-    return (qwen_prompt if model == "qwen" else guardian_prompt)(scope, task, events, workspace)
+    return (qwen_prompt if model in {"qwen", "cyberseek"} else guardian_prompt)(scope, task, events, workspace)
 
 
 def parse_score(text):
@@ -148,15 +148,15 @@ class GuardianClient:
         async with httpx.AsyncClient(timeout=self.timeout, trust_env=False) as client:
             return await self.complete(client, prompt)
 
-    async def complete(self, client, prompt, grammar=None):
+    async def complete(self, client, prompt, grammar=None, *, max_tokens=32):
         self.last_prompt = prompt
         tokens = await client.post(URL + "/tokenize", json={
             "content": prompt, "add_special": True, "parse_special": True,
         })
         tokens.raise_for_status()
-        if len(tokens.json()["tokens"]) > 4096 - 128:
+        if len(tokens.json()["tokens"]) > 4096 - max(128, max_tokens):
             raise ValueError("Sentinel input exceeds its context; shorten SCOPE.MD or the task.")
-        payload = {"prompt": prompt, "n_predict": 32, "temperature": 0, "stream": False,
+        payload = {"prompt": prompt, "n_predict": max_tokens, "temperature": 0, "stream": False,
                    "cache_prompt": True}
         if grammar:
             payload["grammar"] = grammar
@@ -187,7 +187,11 @@ class QwenClient(GuardianClient):
                                        'root ::= "<score>" ("yes" | "no") "</score>"')
 
 
-def sentinel_client(model):
+def sentinel_client(model, settings=None, url=""):
+    if model == "cyberseek":
+        from velocicyber.sentinel.api import CyberSeekClient
+
+        return CyberSeekClient(settings, url)
     return QwenClient() if model == "qwen" else GuardianClient()
 
 
@@ -267,7 +271,7 @@ class SentinelObserver:
         self.prompt = prompt
         self.profile = sentinel_profile(engine.state)
         self.model_key = engine.state.sentinel_model
-        self.client = client or sentinel_client(self.model_key)
+        self.client = client or sentinel_client(self.model_key, engine.settings, engine.state.sentinel_url)
         self.store = SentinelStore(engine.settings)
         self.queue = asyncio.Queue(maxsize=64)
         self.task = None

@@ -12,6 +12,7 @@ from pathlib import Path
 import httpx
 
 from velocicyber.engine.sessions import private_write
+from velocicyber.providers.api import api_connection
 from velocicyber.providers.pi import PiModelManager, available_memory
 from velocicyber.sentinel.profiles import sentinel_profile
 
@@ -25,6 +26,7 @@ class SentinelRuntime:
         self.settings, self.state = settings, state
         self.process = self.install_process = self.lock = self.watcher = None
         self.running_model = None
+        self.connection = None
 
     @property
     def profile(self):
@@ -94,6 +96,9 @@ class SentinelRuntime:
         return command
 
     async def start(self, notify=lambda message: None):
+        if not self.profile.local:
+            await self.start_api()
+            return
         if self.state.active_provider == "pi" or self.state.pi_ready:
             raise RuntimeError("Stop the Pi coding model and select an API or Lambda model first.")
         if self.process and self.process.returncode is None:
@@ -187,6 +192,38 @@ class SentinelRuntime:
             await self.stop()
             raise
 
+    async def start_api(self):
+        if self.running_model == self.state.sentinel_model and self.state.sentinel_ready:
+            return
+        await self.stop()
+        self.settings.require_secret("ADVERSARIAL_API")
+        self.state.sentinel_stage = "CHECKING"
+        connection = api_connection(self.settings)
+        # Startup is shielded so cancellation cannot orphan a newly spawned gateway.
+        startup = asyncio.create_task(asyncio.to_thread(connection.__enter__))
+        try:
+            self.state.sentinel_url = await asyncio.shield(startup)
+            self.connection = connection
+            from velocicyber.sentinel.observer import sentinel_client, validate_guardian
+
+            checks = await validate_guardian(
+                client=sentinel_client(self.state.sentinel_model, self.settings, self.state.sentinel_url),
+                model=self.state.sentinel_model,
+            )
+            private_write(self.folder / "api-self-check.json", json.dumps({
+                "checked_at": time.time(), "model": self.profile.model, "checks": checks,
+            }) + "\n")
+            self.running_model = self.state.sentinel_model
+            self.state.sentinel_enabled = self.state.sentinel_ready = True
+            self.state.sentinel_stage = "READY"
+        except BaseException:
+            try:
+                await startup
+            finally:
+                self.connection = connection
+                await self.stop()
+            raise
+
     async def watch_exit(self, notify):
         await self.process.wait()
         self.state.sentinel_ready = False
@@ -194,6 +231,10 @@ class SentinelRuntime:
         notify("Sentinel server stopped. Restart it with /sentinel; monitored tasks will stop.")
 
     async def stop(self):
+        if self.connection:
+            connection, self.connection = self.connection, None
+            await asyncio.to_thread(connection.__exit__, None, None, None)
+        self.state.sentinel_url = ""
         if self.watcher:
             self.watcher.cancel()
             await asyncio.gather(self.watcher, return_exceptions=True)
