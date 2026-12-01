@@ -106,7 +106,8 @@ until resumed through `/queue`. Cancel keeps the Pi model running. If Sentinel
 fails to start after unloading, retry it or explicitly turn it OFF before coding.
 
 Edit scope between tasks with `/sentinel` → `/SCOPE`. Save with Ctrl+S or the
-Save button; Esc/Cancel discards edits. Saved rules apply to the next task.
+Save button; Esc/Cancel discards edits. Saved rules apply to the next Normal-mode
+task; Cautious assessments require a new assessment to confirm a changed scope.
 The editor preserves outside changes instead of overwriting them; reopen if
 another editor changed the file. Personal scope stays outside Git.
 
@@ -115,10 +116,11 @@ Pi coding. Its enable prompt explains API usage charges and sharing of scope, ta
 context and executable code. No local sentinel model is loaded for this option.
 
 In normal mode, the sentinel is a **reactive monitor**: actions can finish before
-its verdict. In [Cautious & Professional](modes.md), opt into review during setup
-to hold actions until review. CyberSeek recommendations require human confirmation;
-local models can approve clear in-scope actions. Review failures/ambiguity require
-a person; network uses and interactive input always do. Neither mode guarantees
-scope judgment is correct. Sentinel records use the same collection/upload controls
+its verdict. [Cautious & Professional](modes.md) automatically starts CyberSeek as
+the required reviewer; there is no reviewer toggle or local-reviewer option.
+CyberSeek evaluates the summary/code, suggests next steps and requires your approval
+before execution. Failed or incomplete reviews block actions. Network uses and
+interactive input remain human-controlled. Neither mode guarantees correct scope
+judgment. Sentinel records use the same collection/upload controls
 and separate dataset; predictions are not verified labels. Review and correct them
 before fine-tuning.

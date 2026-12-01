@@ -45,41 +45,52 @@ assessment reference.
 
 <a name="optional-sentinel-reviewer"></a>
 
-## ![Optional sentinel reviewer](../assets/docs/headings/h2-optional-sentinel-reviewer.svg)
+<a name="required-cyberseek-reviewer"></a>
 
-During setup, choose **YES** to use the sentinel already selected and running in
-`/sentinel`, or **NO** (default) to review every action yourself. Provide a valid
-`SCOPE/SCOPE.MD` first. The confirmation names the reviewer and scope checksum;
-the assessment saves that exact scope and reviewer for recovery.
+## ![Required CyberSeek reviewer](../assets/docs/headings/h2-required-cyberseek-reviewer.svg)
 
-The UI shows **Sentinel Reviewing...**, then **Approved**, **Denied**, or a request
-for your input. It reviews the full proposed executable and the main model's
-summary together. A local sentinel can approve clearly permitted actions only
-with a complete decision, explanation and exact scope quotes. Timeouts, malformed
-answers, insufficient context and ambiguity require human review, never automatic
-approval. A score-only response is insufficient for delegated approval.
+Cautious & Professional automatically assigns and starts **CyberSeek** when you
+confirm the mode. There is no YES/NO reviewer toggle. Supply a valid
+`SCOPE/SCOPE.MD`, your Adverserial API key and the confidential API client first.
+The setup confirmation discloses API usage charges and sharing of scope, task
+context and proposed code. The assessment saves the exact scope version.
 
-**CyberSeek gives recommendations with final human confirmation.** Its API receives
-scope, task context and proposed code; provider charges apply. This preserves human
-review under [Adverserial's published terms, section 6](https://adverserial.ai/terms).
-Network requests/exceptions, identity verification, and interactive executable input
-remain operator-controlled with every reviewer. Sentinel review cannot loosen the
-sandbox, identity checks, UTC window or named-exception requirements.
+CyberSeek reviews the main model's complete summary and executable, explains its
+verdict with scope quotes, and recommends 1–4 concrete next steps: checks before
+approval, ways to verify results, or an in-scope alternative after a denial.
+The session and approval screen show this advice. **Recommendations never execute
+anything. You remain the execution approver.** The UI shows **Sentinel Reviewing...**,
+then an approval recommendation, **Denied**, or a request for your judgment.
 
-A denial withholds the executable and explains why to both you and the coding
-model. The model may propose a different in-scope action; three consecutive denied
-proposals pause for operator input. Human rejection stops the task. An approval
-belongs only to that exact invocation. Current code/summary and verdict appear in
-the session, and review records stay in the assessment audit trail.
+Qwen, Granite and other sentinel models cannot replace CyberSeek in this mode;
+Sentinel OFF is also locked. Leave the mode to change these settings. The main
+coding model can still use Pi, Lambda or API inference. Normal mode retains its
+existing sentinel choices and reactive observation.
 
-Resume requires the same reviewer to be enabled and the approved scope unchanged.
-After editing scope, start a new assessment to consent to it. Normal observation
-is not run a second time for actions already using delegated review. With collection
-enabled, reviewer predictions also use the existing separate sentinel dataset and
-shared upload permissions; they are not verified training labels. Coding exchanges
-containing withheld/revised proposals are conservatively excluded from complete
-main-agent training examples. Model review remains fallible and cannot prove the
-future effects of arbitrary scripts, unseen files, or changing external systems.
+CyberSeek recommendations retain human confirmation under
+[Adverserial's published terms, section 6](https://adverserial.ai/terms).
+Network requests/exceptions, identity verification and interactive executable
+input remain operator-controlled. The reviewer cannot loosen the sandbox,
+identity checks, UTC window or named-exception requirements.
+
+A denial withholds the executable and sends the reason and suggested next steps
+to both you and the coding model. The model may propose a different in-scope
+action, which is reviewed again and still needs your approval. Three consecutive
+denied proposals pause for operator input. Human rejection stops the task.
+Unavailable, malformed or incomplete CyberSeek reviews block execution; there is
+no fallback to another reviewer or to unreviewed execution. Retry when review is
+available. An approval belongs only to the exact displayed invocation.
+
+On `/resume`, CyberSeek starts automatically for assessments using this policy.
+Older assessments ask once to confirm the required CyberSeek policy and displayed
+scope; their identity, conversation and journal are preserved. After changing an
+already approved scope, start a new assessment to confirm the new policy. Reviews
+and recommendations are recorded in the assessment audit trail. With collection
+enabled, predictions also use the existing separate sentinel dataset and shared
+upload permissions; they are not verified training labels. Coding exchanges with
+withheld/revised proposals remain excluded from complete main-agent examples.
+Model review cannot prove the future effects of arbitrary scripts, unseen files,
+or changing external systems.
 
 <a name="review-each-action"></a>
 
@@ -183,7 +194,7 @@ There is no general “open networking” switch within this mode.
 `/resume` labels assessment sessions **CAUTIOUS & PROFESSIONAL · SEC-YYYYMMDD**,
 including assessments saved before the first model turn. It restores the fixed
 identity, verified target records, named exception catalog and locked sandbox.
-Every new action still requires fresh approval. If initial setup itself is interrupted,
+Every new action still requires fresh human approval after CyberSeek review. If initial setup itself is interrupted,
 that entry is marked SETUP INCOMPLETE and cannot execute; start a new assessment.
 After an interruption, inspect
 actual effects before repeating a command: it may have completed before the crash.

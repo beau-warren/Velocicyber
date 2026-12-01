@@ -31,7 +31,13 @@ from velocicyber.providers.pricing import memory_price_options
 from velocicyber.sentinel.data import SentinelStore
 from velocicyber.sentinel.observer import load_scope
 from velocicyber.sentinel.profiles import SENTINEL_MODELS, local_sentinel_active, sentinel_profile
-from velocicyber.sentinel.reviewer import consent
+from velocicyber.sentinel.reviewer import (
+    REQUIRED_REVIEWER,
+    consent,
+    current_policy,
+    load_policy_scope,
+    save_consent,
+)
 from velocicyber.sentinel.runtime import SentinelRuntime
 from velocicyber.sentinel.scope import read_scope
 from velocicyber.state import GPUStatus, State
@@ -598,7 +604,7 @@ class VelocicyberApp(App):
 
     def task_start_blocker(self):
         if self.mode_busy:
-            return "Wait for assessment verification to finish."
+            return "Wait for assessment setup or verification to finish."
         if self.session_ending:
             return "The session is ending; no new tasks will be started."
         if self.sentinel_busy:
@@ -628,7 +634,7 @@ class VelocicyberApp(App):
             self.say("Wait for the current task or stop it before changing session settings.")
             return
         if self.mode_busy:
-            self.say("Wait for assessment verification to finish.")
+            self.say("Wait for assessment setup or verification to finish.")
             return
         if value == "modes":
             self.open_modes()
@@ -832,30 +838,96 @@ class VelocicyberApp(App):
 
     def open_assessment_setup(self):
         try:
-            reviewer = consent(self.settings, self.state)
+            reviewer = consent(self.settings)
         except (OSError, ValueError):
             reviewer = None
         self.push_screen(AssessmentSetup(reviewer), self.mode_confirmed)
 
     def mode_confirmed(self, result):
-        if result is None or self.busy or self.mode_busy:
+        if result is None or self.busy or self.mode_busy or not self.sentinel_change_idle():
             return
+        self.mode_busy = self.sentinel_busy = True
+        self.start_assessment(result)
+
+    async def start_required_reviewer(self):
+        self.settings.require_secret("ADVERSARIAL_API")
+        if self.state.sentinel_model != REQUIRED_REVIEWER:
+            await self.sentinel.stop()
+            self.state.sentinel_model = REQUIRED_REVIEWER
+        if self.demo:
+            self.state.sentinel_enabled = self.state.sentinel_ready = True
+            self.state.sentinel_stage = "READY"
+            return
+        await self.sentinel.start(self.say)
+
+    @work(group="assessment-startup", exclusive=True, exit_on_error=False)
+    async def start_assessment(self, result, *, resume=False, session_id=None):
         try:
-            identity, exceptions = result[:2]
-            reviewer = result[2] if len(result) > 2 else None
-            if self.engine.cautious:
-                self.engine.leave_cautious()
-            self.engine.activate_cautious(identity, exceptions, reviewer)
-            self.clear_prompt_queue("starting an assessment")
-            self.show_conversation()
-            self.refresh_mode_frame()
-            self.say(CAUTIOUS_LABEL + " · " + identity.reference + "\nIdentity saved. Journal reset and ON. "
-                     "Sandbox locked. Target traffic is blocked until verification; named exceptions require per-use approval. "
-                     "Use /Modes > Verify target. Automatic verifiers are disabled in this mode.")
-        except (OSError, ValueError, RuntimeError) as error:
-            self.say("Mode could not start: " + str(error))
+            if resume:
+                reviewer = result
+                if self.engine.session is None or self.engine.session.metadata["id"] != session_id:
+                    raise ValueError("The selected session changed; resume it again.")
+            else:
+                identity, exceptions, reviewer = result
+            if reviewer != consent(self.settings):
+                raise ValueError("SCOPE.MD changed during confirmation. Review it again.")
+            self.activity = "Starting required CyberSeek reviewer"
+            self.update_activity()
+            await self.start_required_reviewer()
+            if reviewer != consent(self.settings, self.state):
+                raise ValueError("SCOPE.MD changed during startup. Review it again.")
+            if resume:
+                if self.engine.session.metadata["id"] != session_id:
+                    raise ValueError("The selected session changed; resume it again.")
+                save_consent(self.engine.session, reviewer)
+                self.engine.journal().add("required reviewer restored", "CyberSeek advice with human execution approval.",
+                    evidence={"scope_sha256": reviewer["scope_sha256"], "reviewer": REQUIRED_REVIEWER}, pending=False)
+                self.say("CyberSeek review ready. Assessment history and journal retained; you approve execution.")
+            else:
+                if self.engine.cautious:
+                    self.engine.leave_cautious()
+                self.engine.activate_cautious(identity, exceptions, reviewer)
+                self.clear_prompt_queue("starting an assessment")
+                self.show_conversation()
+                self.say(CAUTIOUS_LABEL + " · " + identity.reference + "\nCyberSeek reviewer ready. "
+                         "Identity saved. Journal reset and ON. Sandbox locked. "
+                         "CyberSeek advises; you approve execution. Use /Modes > Verify target before target traffic.")
+        except asyncio.CancelledError:
+            await self.sentinel.stop()
+            self.say("Assessment startup cancelled; no new action was approved.")
+            raise
+        except Exception as error:
+            self.say("Assessment could not start: " + self.engine.scrubber.text(str(error)))
         finally:
+            self.mode_busy = self.sentinel_busy = False
+            self.activity = "Ready for a task"
             self.refresh_mode_frame()
+            self.animate()
+
+    def prepare_assessment_resume(self):
+        try:
+            saved = self.engine.session
+            if current_policy(saved.metadata.get("sentinel_review")):
+                reviewer = load_policy_scope(saved, self.settings.root)
+                self.resume_reviewer_confirmed(reviewer, saved.metadata["id"])
+            else:
+                reviewer = consent(self.settings)
+                self.push_screen(Menu("Resume with required CyberSeek review", [
+                    (False, "Cancel — keep saved records"), (True, "Resume assessment with CyberSeek")],
+                    id="assessment-review-upgrade", details=(
+                        "This older assessment now requires CyberSeek recommendations and your final execution approval. "
+                        "Scope, task context and code use the confidential API; provider usage charges apply. "
+                        "Existing identity, conversation and journal are retained. The current scope below will apply.\n\n"
+                        + reviewer["scope_text"])),
+                    lambda approved: self.resume_reviewer_confirmed(reviewer, saved.metadata["id"]) if approved else None)
+        except (OSError, ValueError, RuntimeError) as error:
+            self.say("Assessment review is not ready: " + str(error))
+
+    def resume_reviewer_confirmed(self, reviewer, session_id):
+        if self.busy or self.mode_busy or not self.sentinel_change_idle():
+            return
+        self.mode_busy = self.sentinel_busy = True
+        self.start_assessment(reviewer, resume=True, session_id=session_id)
 
     def leave_mode_confirmed(self, approved):
         if approved is not True or self.busy or self.mode_busy:
@@ -1043,6 +1115,7 @@ class VelocicyberApp(App):
             self.refresh_mode_frame()
             if self.engine.cautious:
                 self.say(CAUTIOUS_LABEL + " · " + saved.metadata["assessment_reference"] + " · " + recovery_notice(saved))
+                self.prepare_assessment_resume()
         except Exception as exc:
             self.say("Could not resume conversation: " + str(exc))
 
@@ -1313,7 +1386,7 @@ class VelocicyberApp(App):
 
     def sentinel_change_idle(self):
         return not (self.busy or self.pi_busy or self.sentinel_busy or self.gpu_busy
-                    or self.restoring_gpu or self.data_busy or self.session_ending)
+                    or self.restoring_gpu or self.data_busy or self.session_ending or self.mode_busy)
 
     def sentinel_change_blocked(self):
         if not self.sentinel_change_idle():
@@ -1328,6 +1401,7 @@ class VelocicyberApp(App):
             self.push_screen(Menu("Sentinel model", [
                 (key, profile.label + (" — Raspberry Pi" if profile.local else " — Adverserial.ai API"))
                 for key, profile in SENTINEL_MODELS.items()
+                if not self.engine.cautious or key == REQUIRED_REVIEWER
             ], id="sentinel-models"), self.select_sentinel_model)
             return
         if enabled == "scope":
@@ -1364,6 +1438,9 @@ class VelocicyberApp(App):
             return
         if self.sentinel_change_blocked():
             return
+        if self.engine.cautious and (not enabled or model != REQUIRED_REVIEWER):
+            self.say("Cautious & Professional requires CyberSeek. Leave this mode to switch or disable Sentinel.")
+            return
         pi_running = (self.state.active_provider == "pi" or self.state.pi_ready
                       or (self.pi.process is not None and self.pi.process.returncode is None))
         if enabled and SENTINEL_MODELS[model].local and pi_running:
@@ -1381,7 +1458,7 @@ class VelocicyberApp(App):
                 id="sentinel-swap", details=details),
                 lambda approved: self.confirm_sentinel_swap(model, plan) if approved else None)
             return
-        if enabled and not SENTINEL_MODELS[model].local:
+        if enabled and not SENTINEL_MODELS[model].local and not self.engine.cautious:
             self.push_screen(Menu("Enable CyberSeek Sentinel?", [(False, "Cancel"), (True, "Enable CyberSeek")],
                 id="sentinel-api-consent", details="SCOPE.MD, task context and executable code will be sent through "
                 "the existing confidential Adverserial.ai connection. API usage is billed by the provider. "
@@ -1413,6 +1490,8 @@ class VelocicyberApp(App):
         swapped = False
         previous_stage = self.state.sentinel_stage
         try:
+            if self.engine.cautious and (not enabled or (model or self.state.sentinel_model) != REQUIRED_REVIEWER):
+                raise ValueError("Cautious & Professional requires CyberSeek; leave the mode to change reviewers.")
             if self.demo:
                 if model is not None:
                     self.state.sentinel_model = model
@@ -1886,7 +1965,7 @@ class VelocicyberApp(App):
         name, _, rest = value.partition(" ")
         name = name.lower()
         if self.mode_busy:
-            self.say("Wait for assessment verification to finish.")
+            self.say("Wait for assessment setup or verification to finish.")
             return
         if name in dict(CONTROLS):
             self.menu_selected(name)
@@ -1981,8 +2060,9 @@ class VelocicyberApp(App):
             return
         if kind == "cautious.sentinel.verdict":
             self.activity = "Sentinel " + event["status"]
-            self.say("Sentinel " + event["status"] + " (" + event["model"] + "): " + visible(event["reason"]),
-                     kind="sentinel_stop" if event["status"] == "Denied" else "output")
+            advice = "\nRecommended actions:\n" + "\n".join("- " + visible(x) for x in event.get("recommended_actions", [])) if event.get("recommended_actions") else ""
+            self.say("Sentinel " + event["status"] + " (" + event["model"] + "): " + visible(event["reason"]) + advice,
+                     kind="sentinel_stop" if event["status"] in {"Denied", "Review unavailable"} else "output")
             self.update_activity()
             return
         if kind == "cautious.action.result":
@@ -2322,6 +2402,13 @@ class VelocicyberApp(App):
         self.command("new")
 
     async def action_cancel_task(self):
+        startups = [worker for worker in self.workers if worker.group == "assessment-startup"]
+        for worker in startups:
+            worker.cancel()
+        if startups:
+            await asyncio.gather(*(worker.wait() for worker in startups), return_exceptions=True)
+            # Cancellation can happen before the coroutine reaches its try/finally.
+            self.mode_busy = self.sentinel_busy = False
         if self.verification_policy:
             self.verification_policy.cancel()
             self.say("Stopping identity verification; ordinary target traffic remains blocked.")
@@ -2347,6 +2434,9 @@ class VelocicyberApp(App):
         if self.mode_busy:
             if self.verification_policy:
                 self.verification_policy.cancel()
+            for worker in self.workers:
+                if worker.group == "assessment-startup":
+                    worker.cancel()
             self.session_ending = True
             self.run_worker(self.finish_verification_and_quit(), group="verification-exit", exclusive=True)
             return
@@ -2368,8 +2458,9 @@ class VelocicyberApp(App):
             self.exit()
 
     async def finish_verification_and_quit(self):
-        workers = [worker for worker in self.workers if worker.group == "assessment-verification"]
+        workers = [worker for worker in self.workers if worker.group in {"assessment-verification", "assessment-startup"}]
         await asyncio.gather(*(worker.wait() for worker in workers), return_exceptions=True)
+        self.mode_busy = self.sentinel_busy = False
         self.action_quit()
 
     async def on_unmount(self):

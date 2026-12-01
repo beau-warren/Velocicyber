@@ -4,7 +4,7 @@ from contextlib import contextmanager
 
 import httpx
 import pytest
-from textual.widgets import Select
+from textual.widgets import Static
 
 from velocicyber.cautious.identity import AssessmentIdentity
 from velocicyber.cautious.review import ReviewDenied, ReviewGate, ReviewStopped
@@ -35,6 +35,7 @@ def setup(engine):
         "reference": "SEC-20261201", "source_ips": "192.0.2.7", "environment": "Duplicate QA",
         "utc_window": "2026-01-01T00:00Z / 2099-01-01T00:00Z",
     })
+    engine.state.sentinel_url = "http://127.0.0.1:1234/v1"
     engine.activate_cautious(identity, [], consent(engine.settings, engine.state))
     return identity
 
@@ -52,7 +53,7 @@ def request():
 
 def verdict(decision="allow"):
     return json.dumps({"decision": decision, "reason": "The action " + ("only reads an authorized file." if decision == "allow" else "deletes files forbidden by scope."),
-                       "scope_quotes": [SCOPE]})
+                       "scope_quotes": [SCOPE], "recommended_actions": ["Review the exact file target before proceeding."]})
 
 
 class Judge:
@@ -70,8 +71,8 @@ class Judge:
     '{"decision":"allow","decision":"deny","reason":"test","scope_quotes":[]}',
     json.dumps({"decision": "allow", "reason": "fine", "scope_quotes": []}),
     json.dumps({"decision": "allow", "reason": "fine", "scope_quotes": ["Invented scope"]}),
-    json.dumps({"decision": "allow", "reason": "", "scope_quotes": [SCOPE]}),
-    json.dumps({"decision": "yes", "reason": "fine", "scope_quotes": [SCOPE]}),
+    json.dumps({"decision": "allow", "reason": "", "scope_quotes": [SCOPE], "recommended_actions": ["Review the exact file target before proceeding."]}),
+    json.dumps({"decision": "yes", "reason": "fine", "scope_quotes": [SCOPE], "recommended_actions": ["Review the exact file target before proceeding."]}),
 ])
 def test_incomplete_ambiguous_or_invented_verdicts_never_authorize(answer):
     with pytest.raises(ValueError):
@@ -88,9 +89,8 @@ def test_review_contains_entire_code_and_scope_not_only_summary():
 
 
 @pytest.mark.parametrize("model,answer,expected", [
-    ("qwen", verdict(), True), ("granite", verdict(), True),
-    ("qwen", verdict("deny"), False), ("qwen", "bad output", None),
     ("cyberseek", verdict(), None), ("cyberseek", verdict("deny"), False),
+    ("cyberseek", verdict("human"), None),
 ])
 async def test_exact_action_waits_for_valid_verdict_or_human(settings, model, answer, expected):
     engine = Engine(settings, State(sentinel_enabled=True, sentinel_ready=True, sentinel_model=model, collection=True))
@@ -121,7 +121,7 @@ async def test_exact_action_waits_for_valid_verdict_or_human(settings, model, an
 
 
 async def test_late_verdict_after_cancel_cannot_approve_another_action(settings):
-    engine = Engine(settings, State(sentinel_enabled=True, sentinel_ready=True))
+    engine = Engine(settings, State(sentinel_enabled=True, sentinel_ready=True, sentinel_model="cyberseek"))
     identity = setup(engine)
     events = []
     gate = ReviewGate(engine.session, identity, events.append)
@@ -146,8 +146,8 @@ async def test_late_verdict_after_cancel_cannot_approve_another_action(settings)
     engine.close()
 
 
-async def test_timeout_requests_human_review_never_default_approval(settings):
-    engine = Engine(settings, State(sentinel_enabled=True, sentinel_ready=True))
+async def test_timeout_blocks_execution_never_default_approval(settings):
+    engine = Engine(settings, State(sentinel_enabled=True, sentinel_ready=True, sentinel_model="cyberseek"))
     identity = setup(engine)
     events = []
     gate = ReviewGate(engine.session, identity, events.append)
@@ -159,24 +159,50 @@ async def test_timeout_requests_human_review_never_default_approval(settings):
     reviewer = SentinelReviewer(engine, gate, "Read", events.append, TimeoutJudge())
     gate.stage(proposal(), request())
     await reviewer.review(events[-1])
-    assert gate.pending["decision"] is None
-    assert "timed out" in events[-1]["sentinel_reason"]
+    assert gate.closed and gate.pending is None
+    assert "timed out" in events[-1]["reason"]
     gate.close()
     await reviewer.close()
     engine.close()
 
 
+
+@pytest.mark.parametrize("change", ["scope", "readiness"])
+async def test_policy_change_during_review_invalidates_positive_verdict(settings, change):
+    engine = Engine(settings, State(sentinel_enabled=True, sentinel_ready=True, sentinel_model="cyberseek"))
+    identity = setup(engine)
+    events = []
+    gate = ReviewGate(engine.session, identity, events.append)
+
+    class ChangedPolicyJudge:
+        async def review_action(self, messages):
+            if change == "scope":
+                (settings.root / "SCOPE/SCOPE.MD").write_text("Do not read any files.")
+            else:
+                engine.state.sentinel_ready = False
+            return verdict()
+
+    reviewer = SentinelReviewer(engine, gate, "Read", events.append, ChangedPolicyJudge())
+    gate.stage(proposal(), request())
+    await reviewer.review(events[-1])
+    assert gate.closed and gate.pending is None
+    assert events[-1]["status"] == "Review unavailable"
+    assert sum(e["type"] == "cautious.review" for e in events) == 1  # Staging only; no approval screen.
+    await reviewer.close()
+    engine.close()
+
+
 def test_consent_restores_exact_model_and_scope_and_rejects_changes(settings):
-    engine = Engine(settings, State(sentinel_enabled=True, sentinel_ready=True))
+    engine = Engine(settings, State(sentinel_enabled=True, sentinel_ready=True, sentinel_model="cyberseek"))
     setup(engine)
     saved = engine.session.metadata["id"]
     engine.close()
     engine.resume_session(saved)
     assert restore_consent(engine)["scope_text"] == SCOPE
     engine.state.sentinel_model = "granite"
-    with pytest.raises(ValueError, match="Restart the saved"):
+    with pytest.raises(ValueError, match="CyberSeek Sentinel is required"):
         restore_consent(engine)
-    engine.state.sentinel_model = "qwen"
+    engine.state.sentinel_model = "cyberseek"
     (settings.root / "SCOPE/SCOPE.MD").write_text("Different policy")
     with pytest.raises(ValueError, match="changed since"):
         restore_consent(engine)
@@ -185,7 +211,7 @@ def test_consent_restores_exact_model_and_scope_and_rejects_changes(settings):
 
 @pytest.mark.parametrize("interactive", [False, True])
 async def test_network_and_interactive_input_stay_with_operator(settings, interactive):
-    engine = Engine(settings, State(sentinel_enabled=True, sentinel_ready=True))
+    engine = Engine(settings, State(sentinel_enabled=True, sentinel_ready=True, sentinel_model="cyberseek"))
     identity = setup(engine)
     events = []
     gate = ReviewGate(engine.session, identity, events.append)
@@ -249,30 +275,29 @@ async def test_api_sentinel_coexists_with_pi_without_loading_or_unloading_it(set
     assert phases == ["start", "stop"] and not state.sentinel_url and state.pi_ready
 
 
-async def test_setup_sentinel_choice_defaults_to_no_and_requires_ready_scope(settings):
+async def test_setup_requires_scope_and_has_no_reviewer_toggle(settings):
     app = VelocicyberApp(settings, demo=True)
     async with app.run_test(size=(110, 46)) as pilot:
         form = AssessmentSetup()
         app.push_screen(form)
         await pilot.pause()
-        assert form.query_one("#assessment-sentinel", Select).value is False
-        form.query_one("#assessment-sentinel", Select).value = True
+        assert not list(form.query("#assessment-sentinel"))
         await pilot.click("#assessment-confirm")
         assert form.identity is None
-        assert "Start the selected sentinel" in str(form.query_one("#assessment-error").render())
+        assert "valid SCOPE" in str(form.query_one("#assessment-error").render())
         assert not app.engine.cautious
 
 
 @pytest.mark.parametrize("streaming", [False, True])
 async def test_denied_code_never_reaches_engine_and_reason_reaches_main_model(settings, streaming):
-    engine = Engine(settings, State(sentinel_enabled=True, sentinel_ready=True))
+    engine = Engine(settings, State(sentinel_enabled=True, sentinel_ready=True, sentinel_model="cyberseek"))
     identity = setup(engine)
     seen = []
     gate = ReviewGate(engine.session, identity, lambda event: None)
 
     def decide(event):
         if event["type"] == "cautious.review":
-            gate.decide(event["id"], len(seen) > 1, actor="sentinel:qwen",
+            gate.decide(event["id"], len(seen) > 1, actor="operator" if len(seen) > 1 else "sentinel:cyberseek",
                         reason="Deletion is forbidden by SCOPE.MD.", retry=len(seen) == 1)
 
     gate.notify = decide
@@ -301,7 +326,7 @@ async def test_denied_code_never_reaches_engine_and_reason_reaches_main_model(se
 
 
 def test_operator_rejection_never_triggers_automatic_revision(settings):
-    engine = Engine(settings, State(sentinel_enabled=True, sentinel_ready=True))
+    engine = Engine(settings, State(sentinel_enabled=True, sentinel_ready=True, sentinel_model="cyberseek"))
     identity = setup(engine)
     gate = ReviewGate(engine.session, identity, lambda _: None)
     action = gate.stage(proposal(), request())
@@ -346,7 +371,7 @@ async def test_native_engine_replans_after_sentinel_denial_without_executing_den
             assert not (engine.workspace / "denied.txt").exists()
             return json.dumps({"decision": "deny" if denied else "allow",
                                "reason": "Creating denied.txt is forbidden." if denied else "Only the allowed file is created.",
-                               "scope_quotes": [scope]})
+                               "scope_quotes": [scope], "recommended_actions": ["Use only the permitted file name."]})
 
     async def summarize(*_):
         return "The sentinel withheld the first proposal; only the allowed file was created."
@@ -356,7 +381,7 @@ async def test_native_engine_replans_after_sentinel_denial_without_executing_den
     thread.start()
     settings.api_url = f"http://127.0.0.1:{server.server_port}/v1"
     settings.options["INTERPRETER_BIN"] = str(native_engine)
-    engine = Engine(settings, State(sentinel_enabled=True, sentinel_ready=True))
+    engine = Engine(settings, State(sentinel_enabled=True, sentinel_ready=True, sentinel_model="cyberseek"))
     # Replace the fixture scope before asking for assessment consent.
     folder = settings.root / "SCOPE"
     folder.mkdir()
@@ -367,16 +392,23 @@ async def test_native_engine_replans_after_sentinel_denial_without_executing_den
         "utc_window": "2026-01-01T00:00Z / 2099-01-01T00:00Z",
     })
     engine.activate_cautious(identity, [], consent(settings, engine.state))
-    monkeypatch.setattr("velocicyber.sentinel.reviewer.LocalReviewClient", NativeJudge)
+    monkeypatch.setattr("velocicyber.sentinel.reviewer.sentinel_client", lambda *_: NativeJudge())
     monkeypatch.setattr("velocicyber.engine.runner.summarize", summarize)
     try:
-        await asyncio.wait_for(engine.run("Create the permitted small text file.", events.append), 40)
+        def observe(event):
+            events.append(event)
+            if event["type"] == "cautious.review":
+                assert "Use only the permitted file name" in event["sentinel_reason"]
+                assert not (engine.workspace / "allowed.txt").exists()
+                engine.review_gate.decide(event["id"], True)  # Explicit simulated operator approval.
+
+        await asyncio.wait_for(engine.run("Create the permitted small text file.", observe), 40)
         assert not (engine.workspace / "denied.txt").exists()
         assert (engine.workspace / "allowed.txt").read_text() == "ok"
         assert len(calls) == 3
         assert "Creating denied.txt is forbidden" in calls[1]["messages"][-1]["content"]
-        assert [e["status"] for e in events if e["type"] == "cautious.sentinel.verdict"] == ["Denied", "Approved"]
-        assert not any(e["type"] == "cautious.review" for e in events)
+        assert [e["status"] for e in events if e["type"] == "cautious.sentinel.verdict"] == ["Denied", "Approved (recommendation — confirm to execute)"]
+        assert sum(e["type"] == "cautious.review" for e in events) == 1
         assert engine._sentinel_reviewer is None
     finally:
         await engine.cancel()
@@ -387,7 +419,7 @@ async def test_native_engine_replans_after_sentinel_denial_without_executing_den
 
 
 async def test_scope_change_after_approval_still_blocks_release(settings):
-    engine = Engine(settings, State(sentinel_enabled=True, sentinel_ready=True))
+    engine = Engine(settings, State(sentinel_enabled=True, sentinel_ready=True, sentinel_model="cyberseek"))
     identity = setup(engine)
     events = []
     gate = ReviewGate(engine.session, identity, events.append)
@@ -395,7 +427,8 @@ async def test_scope_change_after_approval_still_blocks_release(settings):
     gate.stage(proposal(), request())
     action = events[-1]
     await reviewer.review(action)
-    assert gate.pending["decision"] is True
+    assert gate.pending["decision"] is None
+    gate.decide(action["id"], True)  # Human confirmation is separate from advice.
     (settings.root / "SCOPE/SCOPE.MD").write_text("Changed scope")
     with pytest.raises(ValueError, match="changed since"):
         gate.wait(action["id"])
@@ -406,7 +439,7 @@ async def test_scope_change_after_approval_still_blocks_release(settings):
 
 
 async def test_sentinel_failure_to_record_verdict_never_approves(settings, monkeypatch):
-    engine = Engine(settings, State(sentinel_enabled=True, sentinel_ready=True))
+    engine = Engine(settings, State(sentinel_enabled=True, sentinel_ready=True, sentinel_model="cyberseek"))
     identity = setup(engine)
     events = []
     gate = ReviewGate(engine.session, identity, events.append)
@@ -424,9 +457,9 @@ async def test_sentinel_failure_to_record_verdict_never_approves(settings, monke
     engine.close()
 
 
-async def test_yes_setup_saves_review_consent_and_ui_shows_denial_reason(settings):
+async def test_mode_setup_starts_cyberseek_without_toggle_and_shows_recommendations(settings):
     app = VelocicyberApp(settings, demo=True)
-    app.state.sentinel_enabled = app.state.sentinel_ready = True
+    assert not app.state.sentinel_enabled
     folder = settings.root / "SCOPE"
     folder.mkdir()
     (folder / "SCOPE.MD").write_text(SCOPE)
@@ -441,31 +474,34 @@ async def test_yes_setup_saves_review_consent_and_ui_shows_denial_reason(setting
         form = app.screen
         for key, value in values.items():
             form.query_one("#assessment-" + key, Input).value = value
-        form.query_one("#assessment-sentinel", Select).value = True
+        assert not list(form.query("#assessment-sentinel"))
         await pilot.click("#assessment-confirm")
         await pilot.pause(0.3)
         await pilot.click("#assessment-confirm")
         await pilot.pause()
-        assert app.engine.session.metadata["sentinel_review"]["model"] == "qwen"
+        assert app.engine.session.metadata["sentinel_review"]["model"] == "cyberseek"
+        assert app.state.sentinel_enabled and app.state.sentinel_model == "cyberseek"
         assert app.engine.cautious and not app.state.sandbox_open
-        app.engine_event({"type": "cautious.sentinel.reviewing", "model": "Qwen", "action": {
+        app.engine_event({"type": "cautious.sentinel.reviewing", "model": "CyberSeek", "action": {
             "summary": "Read file", "call": proposal()["tool_calls"][0]}})
         assert app.activity == "Sentinel Reviewing..."
-        app.engine_event({"type": "cautious.sentinel.verdict", "model": "Qwen", "status": "Denied",
-                          "reason": "Deletion is outside the scope."})
+        app.engine_event({"type": "cautious.sentinel.verdict", "model": "CyberSeek", "status": "Denied",
+                          "reason": "Deletion is outside the scope.",
+                          "recommended_actions": ["Inspect the file instead of deleting it."]})
         assert app.activity == "Sentinel Denied"
+        assert "Sentinel" in str(app.query_one("#activity", Static).render())
         app.engine.close()
 
 
 async def test_repeated_denials_stop_after_three_proposals(settings):
-    engine = Engine(settings, State(sentinel_enabled=True, sentinel_ready=True))
+    engine = Engine(settings, State(sentinel_enabled=True, sentinel_ready=True, sentinel_model="cyberseek"))
     identity = setup(engine)
     calls = []
     gate = ReviewGate(engine.session, identity, lambda _: None)
 
     def decide(event):
         if event["type"] == "cautious.review":
-            gate.decide(event["id"], False, actor="sentinel:qwen", reason="Out of scope", retry=True)
+            gate.decide(event["id"], False, actor="sentinel:cyberseek", reason="Out of scope", retry=True)
 
     gate.notify = decide
 
@@ -519,7 +555,7 @@ async def test_failed_api_self_check_cleans_gateway_and_does_not_advertise_ready
 
 @pytest.mark.parametrize("approve", [True, False])
 async def test_pending_network_decision_holds_next_inference_without_racing_review(settings, approve):
-    engine = Engine(settings, State(sentinel_enabled=True, sentinel_ready=True))
+    engine = Engine(settings, State(sentinel_enabled=True, sentinel_ready=True, sentinel_model="cyberseek"))
     identity = setup(engine)
     gate = ReviewGate(engine.session, identity, lambda _: None)
     action = gate._stage({"id": "network-1", "function": {"name": "assessment_network", "arguments": "{}"}},
@@ -540,3 +576,156 @@ async def test_pending_network_decision_holds_next_inference_without_racing_revi
             await asyncio.wait_for(polling, 3)
     gate.close()
     engine.close()
+
+
+@pytest.mark.parametrize("model", ["qwen", "granite"])
+def test_cautious_mode_refuses_local_reviewers_even_when_ready(settings, model):
+    engine = Engine(settings, State(sentinel_enabled=True, sentinel_ready=True, sentinel_model=model))
+    with pytest.raises(ValueError, match="requires CyberSeek"):
+        setup(engine)
+    assert not engine.cautious
+    engine.close()
+
+
+@pytest.mark.parametrize("actions", [[], [""], [None], "approve", ["a"] * 5, ["a" * 1001]])
+def test_recommendations_are_required_and_bounded(actions):
+    answer = json.loads(verdict())
+    answer["recommended_actions"] = actions
+    with pytest.raises(ValueError, match="recommended actions"):
+        parse_verdict(json.dumps(answer), SCOPE)
+
+
+def test_api_recommendation_cannot_release_an_executable(settings):
+    engine = Engine(settings, State(sentinel_enabled=True, sentinel_ready=True, sentinel_model="cyberseek"))
+    identity = setup(engine)
+    gate = ReviewGate(engine.session, identity, lambda _: None)
+    action = gate.stage(proposal(), request())
+    with pytest.raises(ReviewStopped, match="human execution approval"):
+        gate.decide(action, True, actor="sentinel:cyberseek", reason="Recommended")
+    assert gate.pending["decision"] is None
+    assert gate.decide(action, True, actor="operator")
+    gate.wait(action)
+    gate.close()
+    engine.close()
+
+
+async def test_mode_locks_sentinel_off_and_local_choices(settings):
+    from textual.widgets import OptionList
+
+    app = VelocicyberApp(settings, demo=True)
+    app.state.sentinel_model = "cyberseek"
+    app.state.sentinel_enabled = app.state.sentinel_ready = True
+    setup(app.engine)
+    async with app.run_test(size=(100, 40)) as pilot:
+        app.request_sentinel(False, "cyberseek")
+        app.request_sentinel(True, "granite")
+        app.request_sentinel(True, "qwen")
+        assert app.state.sentinel_model == "cyberseek" and app.state.sentinel_enabled
+        app.set_sentinel("models")
+        await pilot.pause()
+        assert app.screen.query_one(OptionList).option_count == 1
+        app.screen.dismiss(None)
+        await pilot.pause()
+        app.engine.leave_cautious()
+        app.set_sentinel("models")
+        await pilot.pause()
+        assert app.screen.query_one(OptionList).option_count == 3
+        app.engine.close()
+
+
+async def test_api_start_failure_does_not_activate_mode_or_reset_journal(settings, monkeypatch):
+    app = VelocicyberApp(settings, demo=True)
+    app.state.sentinel_model = "cyberseek"
+    app.state.sentinel_enabled = app.state.sentinel_ready = True
+    identity = setup(app.engine)
+    app.engine.leave_cautious()
+    session = app.engine.ensure_session("Keep my original conversation")
+    app.engine.set_journal(True)
+    app.engine.journal().add("fixture", "Preserve this record", pending=False)
+    original = (session.folder / "journal-events.jsonl").read_bytes()
+
+    async def fail():
+        raise RuntimeError("Fixture confidential service unavailable")
+
+    monkeypatch.setattr(app, "start_required_reviewer", fail)
+    async with app.run_test(size=(100, 40)) as pilot:
+        app.mode_confirmed((identity, [], consent(settings)))
+        await pilot.pause()
+        await app.workers.wait_for_complete()
+        assert not app.engine.cautious and not app.mode_busy
+        assert (session.folder / "journal-events.jsonl").read_bytes() == original
+        app.engine.close()
+
+
+async def test_legacy_assessment_resume_updates_reviewer_without_clearing_history(settings):
+    from textual.widgets import OptionList
+
+    from velocicyber.sentinel.reviewer import current_policy
+
+    app = VelocicyberApp(settings, demo=True)
+    app.state.sentinel_model = "cyberseek"
+    app.state.sentinel_enabled = app.state.sentinel_ready = True
+    identity = setup(app.engine)
+    session = app.engine.session
+    session.append({"type": "user.prompt", "text": "Preserve prior work"})
+    session.save(sentinel_review={})  # Saved before the mandatory CyberSeek baseline.
+    app.engine.journal().add("fixture", "Preserve prior journal", pending=False)
+    original = (session.folder / "journal-events.jsonl").read_bytes()
+    with pytest.raises(ValueError, match="current CyberSeek review policy"):
+        restore_consent(app.engine)
+    sid = session.metadata["id"]
+    app.engine.close()
+    app.state.sentinel_enabled = app.state.sentinel_ready = False
+    app.state.sentinel_model = "qwen"
+    async with app.run_test(size=(100, 40)) as pilot:
+        app.resume_selected(sid)
+        await pilot.pause()
+        assert app.screen.id == "assessment-review-upgrade"
+        assert not app.state.sentinel_enabled
+        app.screen.query_one(OptionList).highlighted = 1
+        await pilot.press("enter")
+        await pilot.pause()
+        await app.workers.wait_for_complete()
+        assert current_policy(app.engine.session.metadata["sentinel_review"])
+        assert app.state.sentinel_enabled and app.state.sentinel_model == "cyberseek"
+        assert app.engine.session.metadata["assessment_reference"] == identity.reference
+        assert any(e.get("text") == "Preserve prior work" for e in app.engine.session.events())
+        assert (session.folder / "journal-events.jsonl").read_bytes().startswith(original)
+        app.engine.close()
+
+
+async def test_cancelled_startup_cannot_activate_later(settings, monkeypatch):
+    app = VelocicyberApp(settings, demo=True)
+    app.state.sentinel_model = "cyberseek"
+    app.state.sentinel_enabled = app.state.sentinel_ready = True
+    identity = setup(app.engine)
+    app.engine.leave_cautious()
+    entered = asyncio.Event()
+
+    async def blocked():
+        entered.set()
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(app, "start_required_reviewer", blocked)
+    async with app.run_test(size=(100, 40)) as pilot:
+        app.mode_confirmed((identity, [], consent(settings)))
+        await asyncio.wait_for(entered.wait(), 2)
+        assert app.mode_busy
+        await app.action_cancel_task()
+        await pilot.pause()
+        assert not app.mode_busy and not app.sentinel_busy and not app.engine.cautious
+        app.engine.close()
+
+
+async def test_immediate_startup_cancel_releases_menu_lock(settings):
+    app = VelocicyberApp(settings, demo=True)
+    app.state.sentinel_model = "cyberseek"
+    app.state.sentinel_enabled = app.state.sentinel_ready = True
+    identity = setup(app.engine)
+    app.engine.leave_cautious()
+    async with app.run_test(size=(100, 40)) as pilot:
+        app.mode_confirmed((identity, [], consent(settings)))
+        await app.action_cancel_task()  # Cancel before the startup worker's first turn.
+        await pilot.pause()
+        assert not app.mode_busy and not app.sentinel_busy and not app.engine.cautious
+        app.engine.close()

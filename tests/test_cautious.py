@@ -15,6 +15,7 @@ from velocicyber.cautious.identity import FIELDS, HEADER, AssessmentIdentity
 from velocicyber.cautious.review import ReviewGate, ReviewStopped, recovery_notice
 from velocicyber.engine.capture import CaptureProxy
 from velocicyber.engine.runner import Engine
+from velocicyber.sentinel.reviewer import consent
 from velocicyber.state import State
 from velocicyber.ui.app import VelocicyberApp
 from velocicyber.ui.cautious import ActionReview, AssessmentSetup
@@ -214,11 +215,12 @@ def test_bridge_withholds_tool_bytes_until_explicit_decision(gate, approved, str
             assert not proxy.events[-1].get("review_released")
 
 
-async def test_setup_requires_all_inputs_and_separate_confirmation(settings, identity_values):
+async def test_setup_requires_all_inputs_and_separate_confirmation(settings, identity_values, cautious_ready):
     app = VelocicyberApp(settings, demo=True)
     results = []
     async with app.run_test(size=(100, 46)) as pilot:
-        form = AssessmentSetup()
+        cautious_ready(app.engine)
+        form = AssessmentSetup(consent(settings))
         app.push_screen(form, results.append)
         await pilot.pause()
         await pilot.click("#assessment-confirm")
@@ -332,10 +334,11 @@ def test_running_executable_requires_polling_exact_session_before_next_action(ga
     assert gate.stage(next_call, request())
 
 
-async def test_mode_menu_border_and_locked_sandbox(settings, identity):
+async def test_mode_menu_border_and_locked_sandbox(settings, identity, cautious_ready):
     app = VelocicyberApp(settings, demo=True)
     async with app.run_test(size=(90, 38)) as pilot:
-        app.mode_confirmed((identity, []))
+        cautious_ready(app.engine)
+        app.mode_confirmed((identity, [], consent(settings)))
         await pilot.pause()
         assert app.engine.cautious
         frame = app.query_one("#mode-frame")

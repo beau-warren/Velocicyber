@@ -84,11 +84,12 @@ class Engine:
             raise RuntimeError("Stop the current task before changing modes.")
         if self.cautious:
             raise RuntimeError("This assessment is already active. Start a new assessment to change its identity.")
-        if reviewer and reviewer != consent(self.settings, self.state):
+        required = consent(self.settings, self.state)
+        if reviewer is not None and reviewer != required:
             raise ValueError("Sentinel or SCOPE.MD changed during setup. Review the selection again.")
         self.set_sandbox_open(False)
         session = self.ensure_session()
-        self._journal = activate(session, self.scrubber, identity, exceptions, reviewer)
+        self._journal = activate(session, self.scrubber, identity, exceptions, required)
         self.state.journal_enabled = True
         return session
 
@@ -193,7 +194,8 @@ class Engine:
         mode = INSTRUCTIONS if self.cautious else ""
         if self.cautious and session.metadata.get("sentinel_review", {}).get("enabled"):
             mode += (
-                "\nThe operator has enabled sentinel review of each summary and exact action against SCOPE.MD. "
+                "\nCyberSeek reviews every summary and exact action against SCOPE.MD, and advises the operator. "
+                "Only the operator approves execution; a positive sentinel recommendation is not permission. "
                 "A denial is NOT execution. Use its explanation to propose a different in-scope action, "
                 "or ask the operator for clarification. Never evade a denial. Human-only approvals, "
                 "including network uses, verification and interactive input, still require the operator.\n"
@@ -554,7 +556,7 @@ class Engine:
                 if observer:
                     observer.observe(event)
 
-            if self.state.sentinel_enabled and not (self.cautious and self.session.metadata.get("sentinel_review", {}).get("enabled")):
+            if self.state.sentinel_enabled and not self.cautious:
                 observer = SentinelObserver(self, prompt, saved_event)
                 observer.start()
             try:
@@ -652,7 +654,7 @@ class Engine:
                               "scope_sha256": row.get("scope_sha256")}, pending=False,
                 ),
             )
-            if self.session.metadata.get("sentinel_review", {}).get("enabled"):
+            if self.cautious:
                 reviewer = SentinelReviewer(self, self.review_gate, prompt, on_event)
                 self._sentinel_reviewer = reviewer
                 self.review_gate.notify = lambda event: loop.call_soon_threadsafe(reviewer.dispatch, event)

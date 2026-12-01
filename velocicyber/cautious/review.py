@@ -150,6 +150,8 @@ class ReviewGate:
             if self.closed or not pending or pending["id"] != action_id or pending["decision"] is not None:
                 return False
             if approved:
+                if self.session.metadata.get("sentinel_review", {}).get("requires_human_approval") and actor != "operator":
+                    raise ReviewStopped("Cautious & Professional requires human execution approval; a model recommendation cannot release code.")
                 self.identity.check_window()
                 self.validate_release()
             action = {key: value for key, value in pending.items() if key != "decision"}

@@ -126,3 +126,28 @@ def compacted_episode(episode):
         exchange(copy.deepcopy(episode["messages"][:-1]), episode["messages"][-1]),
     ]
     return episode
+
+
+@pytest.fixture
+def cautious_ready(settings, monkeypatch):
+    """Inert CyberSeek advice for tests that exercise the human approval boundary."""
+    async def advise(self, messages):
+        scope = messages[0]["content"].split("\n\nSCOPE.MD:\n", 1)[1]
+        return json.dumps({"decision": "allow", "reason": "The fixture action is within its test scope.",
+                           "scope_quotes": [scope],
+                           "recommended_actions": ["Review the displayed fixture code before approving."]})
+
+    monkeypatch.setattr("velocicyber.sentinel.api.CyberSeekClient.review_action", advise)
+
+    def prepare(engine):
+        folder = settings.root / "SCOPE"
+        folder.mkdir(exist_ok=True)
+        path = folder / "SCOPE.MD"
+        if not path.exists():
+            path.write_text("Only the named offline fixture operations in the workspace and loopback test servers are allowed.")
+        engine.state.sentinel_model = "cyberseek"
+        engine.state.sentinel_enabled = engine.state.sentinel_ready = True
+        engine.state.sentinel_url = "http://127.0.0.1:1234/v1"
+        return engine
+
+    return prepare
