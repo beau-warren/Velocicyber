@@ -25,7 +25,7 @@ def identity():
 @pytest.mark.parametrize("approved", [True, False])
 async def test_native_engine_waits_before_execution_and_cannot_use_direct_network(
     settings, native_engine, identity, monkeypatch, approved
-):
+, cautious_ready):
     requests = []
     commands = []
 
@@ -71,6 +71,7 @@ async def test_native_engine_waits_before_execution_and_cannot_use_direct_networ
     settings.api_url = f"http://127.0.0.1:{server.server_port}/v1"
     settings.options["INTERPRETER_BIN"] = str(native_engine)
     engine = Engine(settings, State())
+    cautious_ready(engine)
     engine.activate_cautious(identity, [])
     target = engine.workspace / "network-blocked.txt"
     staged = asyncio.Event()
@@ -121,8 +122,9 @@ async def test_native_engine_waits_before_execution_and_cannot_use_direct_networ
         thread.join(timeout=2)
 
 
-async def test_pre_execution_assessment_resume_and_sandbox_lock(settings, identity):
+async def test_pre_execution_assessment_resume_and_sandbox_lock(settings, identity, cautious_ready):
     engine = Engine(settings, State(sandbox_open=True))
+    cautious_ready(engine)
     engine.activate_cautious(identity, [])
     saved = engine.session.metadata["id"]
     assert not engine.state.sandbox_open
@@ -142,7 +144,7 @@ async def test_pre_execution_assessment_resume_and_sandbox_lock(settings, identi
     engine.close()
 
 
-async def test_native_helper_requires_separate_request_approval(settings, native_engine, identity, monkeypatch):
+async def test_native_helper_requires_separate_request_approval(settings, native_engine, identity, monkeypatch, cautious_ready):
     from velocicyber.cautious.identity import HEADER
 
     target_calls, provider_calls, approvals = [], [], []
@@ -191,6 +193,7 @@ async def test_native_helper_requires_separate_request_approval(settings, native
     settings.api_url = f"http://127.0.0.1:{provider.server_port}/v1"
     settings.options["INTERPRETER_BIN"] = str(native_engine)
     engine = Engine(settings, State())
+    cautious_ready(engine)
     engine.activate_cautious(identity, [])
     assert engine.assessment_network().probe(url + "/echo", "127.0.0.1", "echo")["verified"]
 
@@ -223,7 +226,7 @@ async def test_native_helper_requires_separate_request_approval(settings, native
             thread.join(timeout=2)
 
 
-async def test_interrupted_native_action_is_not_replayed_on_resume(settings, native_engine, identity, monkeypatch):
+async def test_interrupted_native_action_is_not_replayed_on_resume(settings, native_engine, identity, monkeypatch, cautious_ready):
     calls = []
 
     class Provider(BaseHTTPRequestHandler):
@@ -253,6 +256,7 @@ async def test_interrupted_native_action_is_not_replayed_on_resume(settings, nat
     settings.api_url = f"http://127.0.0.1:{server.server_port}/v1"
     settings.options["INTERPRETER_BIN"] = str(native_engine)
     engine = Engine(settings, State())
+    cautious_ready(engine)
     engine.activate_cautious(identity, [])
     marker = engine.workspace / "marker.txt"
 
@@ -294,7 +298,7 @@ async def test_interrupted_native_action_is_not_replayed_on_resume(settings, nat
 
 
 
-def test_setup_storage_failure_never_reopens_normal_execution(settings, identity, monkeypatch):
+def test_setup_storage_failure_never_reopens_normal_execution(settings, identity, monkeypatch, cautious_ready):
     from velocicyber.cautious.network import AssessmentNetwork
     engine = Engine(settings, State())
     session = engine.ensure_session()
@@ -303,6 +307,7 @@ def test_setup_storage_failure_never_reopens_normal_execution(settings, identity
         raise OSError("Disk unavailable")
 
     monkeypatch.setattr(AssessmentNetwork, "initialize", fail)
+    cautious_ready(engine)
     with pytest.raises(OSError):
         engine.activate_cautious(identity, [])
     assert engine.cautious and session.metadata["mode"].endswith("-pending")

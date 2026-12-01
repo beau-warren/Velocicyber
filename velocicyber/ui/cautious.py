@@ -7,7 +7,7 @@ from textual import on
 from textual.binding import Binding
 from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.screen import ModalScreen
-from textual.widgets import Button, Input, Label, Select, Static, TextArea
+from textual.widgets import Button, Input, Label, Static, TextArea
 
 from velocicyber.cautious.identity import FIELDS, LABEL, AssessmentIdentity
 from velocicyber.cautious.network import exception_list, target
@@ -39,7 +39,6 @@ class AssessmentSetup(ModalScreen):
     def __init__(self, reviewer=None):
         super().__init__(id="assessment-setup")
         self.reviewer = reviewer
-        self.selected_reviewer = None
         self.identity = None
         self.exceptions = []
 
@@ -55,13 +54,10 @@ class AssessmentSetup(ModalScreen):
                 yield Label('Each: name, protocol (ssh/tcp/dns), ip, port, purpose. DNS also: query, query_type (A/AAAA).', markup=False)
                 yield TextArea("[]", id="assessment-exceptions", soft_wrap=True, tab_behavior="focus")
                 yield Label("Names are not permissions: every use waits for explicit approval.", markup=False)
-                yield Label("Use the selected sentinel to review summaries and code against SCOPE.MD?", markup=False)
-                yield Select([("NO — review each action myself", False), ("YES — use selected sentinel", True)],
-                             value=False, allow_blank=False, id="assessment-sentinel")
-                yield Label(("Selected reviewer: " + self.reviewer["model"] if self.reviewer else
-                             "Start a sentinel and provide SCOPE.MD via /sentinel before choosing YES."), markup=False)
-                yield Label("YES delegates in-scope actions. Network uses and direct input still need you. "
-                            "CyberSeek sends scope/code to its API and recommends decisions; final approval stays human.", markup=False)
+                yield Label("Required reviewer: CyberSeek — starts automatically when you confirm this mode.", markup=False)
+                yield Label("CyberSeek reviews the full summary/code against SCOPE.MD and suggests next steps. "
+                            "You approve each executable. Other sentinel models and automatic approvals are disabled.", markup=False)
+                yield Label("Scope, task context and code use the confidential API; provider usage charges apply.", markup=False)
             yield TextArea("", id="assessment-preview", read_only=True, soft_wrap=True)
             yield Static("", id="assessment-error", markup=False)
             with Horizontal():
@@ -86,13 +82,11 @@ class AssessmentSetup(ModalScreen):
             self.query_one("#assessment-company", Input).focus()
         elif event.button.id == "assessment-confirm":
             if self.identity is not None:
-                self.dismiss((self.identity, self.exceptions, self.selected_reviewer))
+                self.dismiss((self.identity, self.exceptions, self.reviewer))
                 return
             try:
-                use_reviewer = self.query_one("#assessment-sentinel", Select).value is True
-                if use_reviewer and self.reviewer is None:
-                    raise ValueError("Start the selected sentinel with a valid SCOPE.MD before choosing YES.")
-                self.selected_reviewer = self.reviewer if use_reviewer else None
+                if self.reviewer is None:
+                    raise ValueError("Provide a valid SCOPE/SCOPE.MD via /sentinel > /SCOPE before starting this mode.")
                 exceptions = exception_list(json.loads(self.query_one("#assessment-exceptions", TextArea).text))
                 identity = AssessmentIdentity.create({
                     key: self.query_one("#assessment-" + key, Input).value for key, _ in FIELDS
@@ -105,8 +99,7 @@ class AssessmentSetup(ModalScreen):
             self.query_one("#assessment-fields").display = False
             preview = self.query_one("#assessment-preview", TextArea)
             preview.load_text(self.identity.description() + "\n\nSentinel reviewer: "
-                              + (self.selected_reviewer["model"] + " · SCOPE SHA-256 " + self.selected_reviewer["scope_sha256"]
-                                 if self.selected_reviewer else "OFF — operator reviews each action")
+                              + "CyberSeek (required; human approves execution) · SCOPE SHA-256 " + self.reviewer["scope_sha256"]
                               + "\n\nDeclared exceptions (not approvals):\n"
                               + json.dumps(self.exceptions, indent=2) + (
                 "\n\nConfirming activates the mode, turns the journal ON, and clears this session's "
@@ -143,12 +136,12 @@ class ActionReview(ModalScreen):
     def compose(self):
         with Vertical():
             yield Label(LABEL + " · " + self.reference, markup=False)
-            if self.action.get("sentinel_reason"):
-                yield Static(visible(self.action["sentinel_reason"]), markup=False)
             yield Label("Proposed action — has not executed. Review the purpose AND all arguments.", markup=False)
             with VerticalScroll(id="action-summary"):
                 summary = visible(self.action["summary"])
                 yield Static(summary, markup=False)
+                if self.action.get("sentinel_reason"):
+                    yield Static(visible(self.action["sentinel_reason"]), id="sentinel-advice", markup=False)
             yield TextArea(json.dumps(self.action["call"], indent=2),
                            id="action-code", read_only=True, soft_wrap=True)
             yield Static("Exact call SHA-256: " + self.action["sha256"], id="action-digest", markup=False)

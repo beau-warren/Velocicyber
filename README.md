@@ -52,8 +52,8 @@ choosing hardware.
   receive notices when context compaction occurs.
 - Choose an isolated workspace or open filesystem access using your
   Linux account's permissions.
-- Use Qwen, Granite or CyberSeek as a sentinel against `SCOPE/SCOPE.MD`; choose
-  reactive observation or optional pre-execution review in Cautious & Professional.
+- Use Qwen, Granite or CyberSeek for reactive scope observation in Normal mode.
+  Cautious & Professional requires CyberSeek advice before your execution approval.
 - Collect and prepare main-agent and sentinel data, with optional manual or
   automatic publication to separate Hugging Face datasets you configure.
 - Check harness and engine releases on launch. Optionally install tested repo
@@ -75,8 +75,8 @@ It requires working user namespaces and fails closed if isolation is unavailable
 Open mode grants access using your Linux account's permissions.
 [Cautious & Professional](docs/modes.md) adds per-action approval, a locked sandbox,
 and verified assessment HTTP identity with individually approved network exceptions.
-Optional sentinel review holds proposed actions for a verdict; CyberSeek recommendations
-still require human confirmation. Model judgments can be wrong.
+CyberSeek automatically reviews proposed actions and recommends next steps in this mode;
+you approve execution. Other sentinel models are unavailable in this mode. Model judgments can be wrong.
 
 See [Security boundaries](SECURITY.md#runtime-boundaries) for current protections,
 privacy considerations, and known limitations.
@@ -210,7 +210,7 @@ predictions are not verified labels. See [data handling](docs/usage.md#data-and-
   cannot run together; `/sentinel` offers a confirmed swap that unloads the Pi
   coding model and starts the observer. Coding then uses the displayed API or Lambda model.
 - Normal sentinel observation is reactive; actions can finish before a verdict.
-  Optional Cautious-mode review waits before execution but cannot prove code is safe
+  Required Cautious-mode review waits before execution but cannot prove code is safe
   or undo completed actions. Prepare a real scope file using [these instructions](SCOPE/README.md).
   CyberSeek Sentinel can run alongside a Pi coding model; its reviews use the API.
 - Model context limits, memory needs and startup estimates depend on the selected

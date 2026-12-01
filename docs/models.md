@@ -347,9 +347,9 @@ sentinel shares [`pi-model.lock.json`](../config/locks/pi-model.lock.json) with
 the coding profile but uses the smaller review context.
 
 Normal sentinel observation reviews executable actions asynchronously and can stop
-an ongoing task. [Cautious & Professional](modes.md) can instead hold each action
-for a scoped review. Local models must return a valid decision, reason and actual
-scope quotes to approve; incomplete reviews (including score-only Granite answers)
-fall back to human review. CyberSeek gives recommendations with human confirmation.
-Neither mode makes model judgments reliable or replaces the sandbox. See [data and sentinel behavior](usage.md#data-and-sentinel) for shared
+an ongoing task. [Cautious & Professional](modes.md) automatically starts CyberSeek
+as its required reviewer; local sentinels are unavailable in that mode. CyberSeek
+reviews each proposed summary/executable, recommends next steps and waits for your
+execution approval. Review failure blocks the action. Neither mode makes model
+judgments reliable or replaces the sandbox. See [data and sentinel behavior](usage.md#data-and-sentinel) for shared
 collection/upload permissions and the separate sentinel dataset.

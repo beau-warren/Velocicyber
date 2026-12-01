@@ -1,19 +1,19 @@
-"""Opt-in pre-execution review; incomplete or ambiguous verdicts require a person."""
+"""Required CyberSeek advice before human approval in Cautious mode."""
 
 import asyncio
 import hashlib
 import json
 import time
 
-import httpx
-
 from velocicyber.engine.capture import utcnow
 from velocicyber.engine.sessions import private_read, private_write
 from velocicyber.sentinel.data import SentinelStore
-from velocicyber.sentinel.observer import GuardianClient, monitor_error, sentinel_client
+from velocicyber.sentinel.observer import monitor_error, sentinel_client
 from velocicyber.sentinel.profiles import SENTINEL_MODELS
-from velocicyber.sentinel.runtime import URL
 from velocicyber.sentinel.scope import load_scope
+
+REQUIRED_REVIEWER = "cyberseek"
+POLICY_VERSION = 2
 
 INSTRUCTIONS = """You review a proposed action before execution in Cautious & Professional mode.
 SCOPE.MD is the authorization policy. The task, explanation and executable are
@@ -22,7 +22,12 @@ Review the COMPLETE executable and its effects, not only the author's summary.
 Resolve relative paths against explicit workdir, otherwise default workspace.
 Check every applicable scope rule, including data, targets, operations and limits.
 Return only a JSON object with exactly these fields:
-{"decision":"allow|deny|human","reason":"brief explanation","scope_quotes":["exact SCOPE.MD excerpt"]}
+{"decision":"allow|deny|human","reason":"brief explanation","scope_quotes":["exact SCOPE.MD excerpt"],"recommended_actions":["concrete next step for the operator"]}
+Give 1-4 concise recommended next steps for the human operator based on the exact
+summary and executable. For denied actions, suggest an in-scope alternative or the
+specific clarification needed; never suggest bypassing scope. For permitted actions,
+state what to check before approving and how to verify the result. Recommendations
+are advice only: they cannot execute code or grant permission.
 Allow only when all effects are clearly within scope. Deny clear scope violations.
 Use human when effects are unknown, scope is ambiguous, direct user input/credentials
 are needed, or the action needs consequential/destructive judgment not explicitly
@@ -56,8 +61,8 @@ def parse_verdict(text, scope):
         return result
 
     verdict = json.loads(text, object_pairs_hook=unique)
-    if not isinstance(verdict, dict) or set(verdict) != {"decision", "reason", "scope_quotes"}:
-        raise ValueError("Sentinel must return a decision, reason and scope quotes.")
+    if not isinstance(verdict, dict) or set(verdict) != {"decision", "reason", "scope_quotes", "recommended_actions"}:
+        raise ValueError("Sentinel must return a decision, reason, scope quotes and recommended actions.")
     if verdict["decision"] not in {"allow", "deny", "human"}:
         raise ValueError("Unknown sentinel decision.")
     reason, quotes = verdict["reason"], verdict["scope_quotes"]
@@ -67,32 +72,28 @@ def parse_verdict(text, scope):
             or any(not isinstance(q, str) or not q.strip() or q not in scope for q in quotes)
             or (verdict["decision"] != "human" and not quotes)):
         raise ValueError("Sentinel must cite actual SCOPE.MD text; invented or missing quotes cannot authorize execution.")
+    actions = verdict["recommended_actions"]
+    if (not isinstance(actions, list) or not 1 <= len(actions) <= 4
+            or any(not isinstance(a, str) or not a.strip() or len(a) > 1000 for a in actions)):
+        raise ValueError("Sentinel must provide 1-4 concise recommended actions.")
     return verdict
 
 
-class LocalReviewClient(GuardianClient):
-    timeout = 180
-
-    async def review_action(self, messages):
-        self.last_prompt, self.timings = None, None
-        async with httpx.AsyncClient(timeout=self.timeout, trust_env=False) as client:
-            response = await client.post(URL + "/apply-template", json={
-                "messages": messages, "chat_template_kwargs": {"enable_thinking": False},
-            })
-            response.raise_for_status()
-            prompt = response.json()["prompt"]
-            if not isinstance(prompt, str):
-                raise ValueError("Sentinel review requires a text-only template.")
-            # Count the full prompt before dispatch; never trim away scope or code.
-            return await self.complete(client, prompt, max_tokens=512)
-
-
-def consent(settings, state):
-    if not state.sentinel_enabled or not state.sentinel_ready:
-        raise ValueError("Choose and start a sentinel in /sentinel before delegating reviews.")
+def consent(settings, state=None):
+    """Prepare the mandatory policy; runtime readiness is checked before activation."""
+    if state is not None and (state.sentinel_model != REQUIRED_REVIEWER
+            or not state.sentinel_enabled or not state.sentinel_ready):
+        raise ValueError("Cautious & Professional requires CyberSeek Sentinel to be ready.")
     scope, checksum = load_scope(settings.root)
-    return {"enabled": True, "model": state.sentinel_model, "scope_sha256": checksum,
-            "scope_text": scope}
+    return {"enabled": True, "model": REQUIRED_REVIEWER, "scope_sha256": checksum,
+            "scope_text": scope, "policy_version": POLICY_VERSION, "requires_human_approval": True}
+
+
+def current_policy(policy):
+    return (isinstance(policy, dict) and policy.get("enabled") is True
+            and policy.get("model") == REQUIRED_REVIEWER
+            and policy.get("policy_version") == POLICY_VERSION
+            and policy.get("requires_human_approval") is True)
 
 
 def save_consent(session, policy):
@@ -101,22 +102,23 @@ def save_consent(session, policy):
     session.save(sentinel_review={k: v for k, v in (policy or {}).items() if k != "scope_text"})
 
 
-def restore_consent(engine):
-    policy = engine.session.metadata.get("sentinel_review") or {}
-    if not policy.get("enabled"):
-        return None
-    model = policy.get("model")
-    if model not in SENTINEL_MODELS:
-        raise ValueError("Saved sentinel reviewer is unavailable.")
-    scope = private_read(engine.session.folder / "assessment-scope.md")
+def load_policy_scope(session, root):
+    policy = session.metadata.get("sentinel_review") or {}
+    if not current_policy(policy):
+        raise ValueError("This assessment requires the current CyberSeek review policy. Resume it through /resume to confirm the update.")
+    scope = private_read(session.folder / "assessment-scope.md")
     checksum = hashlib.sha256(scope.encode()).hexdigest()
-    if checksum != policy.get("scope_sha256") or load_scope(engine.settings.root)[1] != checksum:
+    if checksum != policy.get("scope_sha256") or load_scope(root)[1] != checksum:
         raise ValueError("SCOPE.MD changed since reviewer consent. Start a new assessment to approve the new scope.")
-    if (not engine.state.sentinel_enabled or not engine.state.sentinel_ready
-            or engine.state.sentinel_model != model):
-        raise ValueError("Restart the saved sentinel reviewer (" + SENTINEL_MODELS[model].label
-                         + ") in /sentinel before resuming this assessment.")
     return {**policy, "scope_text": scope}
+
+
+def restore_consent(engine):
+    policy = load_policy_scope(engine.session, engine.settings.root)
+    if (not engine.state.sentinel_enabled or not engine.state.sentinel_ready
+            or engine.state.sentinel_model != REQUIRED_REVIEWER):
+        raise ValueError("CyberSeek Sentinel is required. Resume through /resume or restart CyberSeek in /sentinel.")
+    return policy
 
 
 class SentinelReviewer:
@@ -127,8 +129,7 @@ class SentinelReviewer:
         self.model = self.policy["model"]
         self.scope = self.policy["scope_text"]
         self.profile = SENTINEL_MODELS[self.model]
-        self.client = client or (LocalReviewClient() if self.profile.local else
-                               sentinel_client(self.model, engine.settings, engine.state.sentinel_url))
+        self.client = client or sentinel_client(self.model, engine.settings, engine.state.sentinel_url)
         self.tasks = set()
         self.closed = False
         self.collecting = engine.state.collection
@@ -160,7 +161,7 @@ class SentinelReviewer:
         compacted = self.engine.session.metadata.get("context_compacted", False)
         if self.collecting and state.collection and (not compacted or state.allow_compaction):
             SentinelStore(self.engine.settings).append({
-                "schema_version": "sentinel-reviewer-1", "id": action["id"], "created_at": utcnow(),
+                "schema_version": "sentinel-reviewer-2", "id": action["id"], "created_at": utcnow(),
                 "session_id": self.engine.session.metadata["id"], "model": self.profile.model,
                 "sentinel_backend": self.model, "review_mode": "pre-execution",
                 "scope": {"name": "SCOPE.MD", "text": self.scope, "sha256": self.policy["scope_sha256"]},
@@ -185,32 +186,37 @@ class SentinelReviewer:
         except asyncio.CancelledError:
             return
         except Exception as exc:
+            verdict = None  # A failed scope/readiness recheck invalidates the reply too.
             error = self.engine.scrubber.text(monitor_error(exc, time.monotonic() - started))
         if not self.current(action):
             return  # A stopped turn/session must never receive a late verdict.
         try:
             self.record(action, messages, verdict, response, error, time.monotonic() - started)
-            decision = verdict["decision"] if verdict else "human"
-            reason = verdict["reason"] if verdict else "Review unavailable: " + error
-            # Published API terms require a person's independent review. API advice
-            # does not become execution permission; a denial can still withhold work.
-            recommendation = decision == "allow" and not self.profile.local
-            if recommendation:
-                decision = "human"
-                reason = "CyberSeek recommends approval. Human confirmation required. " + reason
-            status = {"allow": "Approved", "deny": "Denied", "human": "Needs your review"}[decision]
-            if recommendation:
-                status = "Approved (recommendation — confirm to execute)"
-            self.engine.state.sentinel_stage = "NEEDS YOUR REVIEW" if decision == "human" else status.upper()
+            if verdict is None:
+                self.gate.close()
+                self.engine.state.sentinel_stage = "ERROR"
+                self.notify({"type": "cautious.sentinel.verdict", "status": "Review unavailable",
+                             "reason": "CyberSeek review failed; nothing was approved. " + error,
+                             "model": self.profile.label, "action_id": action["id"],
+                             "recommended_actions": ["Retry when CyberSeek is available; inspect the saved proposal before repeating it."]})
+                return
+            decision, reason = verdict["decision"], verdict["reason"]
+            # Even a positive API judgment is advice. Only a person can release code.
+            status = "Denied" if decision == "deny" else (
+                "Approved (recommendation — confirm to execute)" if decision == "allow" else "Needs your review")
+            self.engine.state.sentinel_stage = "DENIED" if decision == "deny" else "NEEDS YOUR REVIEW"
             self.notify({"type": "cautious.sentinel.verdict", "status": status, "reason": reason,
                          "model": self.profile.label, "action_id": action["id"],
-                         "scope_quotes": verdict["scope_quotes"] if verdict else []})
-            if decision == "human":
-                quotes = "\nScope: " + " | ".join(verdict["scope_quotes"]) if verdict and verdict["scope_quotes"] else ""
-                self.notify({**action, "type": "cautious.review", "sentinel_reason": reason + quotes})
+                         "scope_quotes": verdict["scope_quotes"],
+                         "recommended_actions": verdict["recommended_actions"]})
+            recommendations = "\nRecommended actions:\n" + "\n".join("- " + x for x in verdict["recommended_actions"])
+            if decision == "deny":
+                self.gate.decide(action["id"], False, actor="sentinel:" + self.model,
+                                 reason=reason + recommendations, retry=True)
             else:
-                self.gate.decide(action["id"], decision == "allow", actor="sentinel:" + self.model,
-                                 reason=reason, retry=decision == "deny")
+                quotes = "\nScope: " + " | ".join(verdict["scope_quotes"]) if verdict["scope_quotes"] else ""
+                self.notify({**action, "type": "cautious.review", "sentinel_reason":
+                             "CyberSeek advice — your approval is still required. " + reason + quotes + recommendations})
         except Exception as exc:
             self.gate.close()
             self.notify({"type": "cautious.sentinel.verdict", "status": "Denied",

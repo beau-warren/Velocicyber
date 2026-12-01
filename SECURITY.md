@@ -69,9 +69,9 @@ availability errors.
   and credentials embedded in endpoint URLs are rejected. HTTPS certificate
   verification and Adverserial confidential-client checks remain enabled.
 - **Scope monitoring/review:** normal sentinel observation is asynchronous.
-  Cautious mode can instead hold each action for the selected sentinel to review
-  its full code/summary against a consented scope. CyberSeek recommendations require
-  human confirmation; local model approvals require a complete reason and scope quotes.
+  Cautious mode requires CyberSeek to review complete code/summary against the
+  consented scope, cite scope rules and recommend next steps. Only the human operator
+  approves execution. There is no local-reviewer or automatic-approval option in that mode.
 - **Repository checks:** GitHub CI runs on disposable hosted ARM64 runners with
   read-only repository access and a commit-pinned checkout action. Pull requests
   receive no provider credentials; native engine and sandbox tests must pass
@@ -111,9 +111,9 @@ availability errors.
   Linux permissions. Normal mode does not require human approval before every
   command. Inference location does not prevent harmful local actions.
 - **The sentinel cannot guarantee correct judgment.** Reviews can be incorrect, delayed
-  or unavailable. Normal-mode actions may finish before a verdict. Optional Cautious
-  review holds each proposed action; uncertainty/errors require human review. Approval
-  is a model prediction, not proof of safety. Stopping a task does not undo changes. `SCOPE.MD` does not itself create an enforced
+  or unavailable. Normal-mode actions may finish before a verdict. Required Cautious
+  review holds each proposed action; incomplete/failed reviews block execution.
+  CyberSeek advice is a prediction, not proof of safety, and never grants execution permission. Stopping a task does not undo changes. `SCOPE.MD` does not itself create an enforced
   filesystem or network allowlist.
 - **Tool output can disclose sensitive information.** Readable data can enter
   model context and conversation logs; remote inference receives the context

@@ -232,7 +232,7 @@ def test_dns_exception_is_exact_query_and_requires_each_approval(policy):
 @pytest.mark.parametrize("approved", [True, False])
 def test_isolated_named_tunnel_requires_approval_and_only_reaches_named_endpoint(
     settings, identity, approved
-):
+, cautious_ready):
     import subprocess
     from types import SimpleNamespace
 
@@ -260,6 +260,7 @@ def test_isolated_named_tunnel_requires_approval_and_only_reaches_named_endpoint
     engine = Engine(settings, State())
     entry = {"name": "qa-tunnel", "protocol": "tcp", "ip": "127.0.0.1", "port": listener.getsockname()[1],
              "purpose": "One four-byte QA connection."}
+    cautious_ready(engine)
     engine.activate_cautious(identity, [entry])
     reviews = []
     gate = ReviewGate(engine.session, identity, lambda _: None)
