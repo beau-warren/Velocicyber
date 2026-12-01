@@ -18,7 +18,9 @@ Replace the example with your actual written authorization, permitted targets,
 allowed actions and restrictions before enabling `/sentinel`. Use a regular
 UTF-8 text file with **1–6,000 bytes**. The current observer reads this single
 `SCOPE/SCOPE.MD` file; finish or stop the current task before editing it.
-Personal scope files are ignored by Git.
+Personal scope files are ignored by Git. Each assessment saves its approved scope
+as `assessment-scope.md` in its private session folder and includes the full text
+and SHA-256 checksum in `JOURNAL.MD`. Later edits do not rewrite that record.
 
 The menu offers Qwen3.5-35B-A3B IQK and Granite Guardian 4.1 8B Q4 as local
 sentinels, plus CyberSeek through the existing confidential API client. Pair a local sentinel with an API or Lambda coding model; the harness prevents

@@ -8,13 +8,14 @@ import os
 import re
 import stat
 import threading
+import unicodedata
 import uuid
 from contextlib import nullcontext
 
 import httpx
 
 from velocicyber.engine.capture import parse_reply, utcnow
-from velocicyber.engine.sessions import private_write
+from velocicyber.engine.sessions import private_read, private_write
 from velocicyber.providers.api import api_connection
 from velocicyber.providers.transport import is_loopback_url, validate_inference_url
 
@@ -36,6 +37,15 @@ def markdown(value):
     value = html.escape(value, quote=False)
     value = re.sub(r"([\\`*_{}\[\]()#!|>])", r"\\\1", value)
     return " ".join(value.split())
+
+
+def scope_block(text):
+    # Scope is evidence, never active Markdown/HTML. Keep line breaks, and make
+    # control/bidi characters visible without changing the saved source snapshot.
+    text = "".join(c if c in "\n\t" or not unicodedata.category(c).startswith("C")
+                   else f"\\u{ord(c):04x}" for c in text)
+    fence = "`" * max(3, 1 + max((len(x) for x in re.findall(r"`+", text)), default=0))
+    return "  " + fence + "text\n" + "".join("  " + line + "\n" for line in text.splitlines()) + "  " + fence + "\n"
 
 
 def append_private(path, text):
@@ -62,6 +72,7 @@ class Journal:
         self.path = session.folder / "JOURNAL.MD"
         self.pending = []
         self.sequence = 0
+        self.scope_sha256 = None
         if reset:
             self.clear()
         elif self.events.exists() or self.events.is_symlink():
@@ -120,9 +131,43 @@ class Journal:
     def render(self, row):
         result = f"- **J{row['id']:05d} · {markdown(row['at'])} · {markdown(row['kind'])}** — "
         result += markdown(row.get("text", "")) + "\n"
-        if row.get("evidence"):
-            result += "  Evidence: " + markdown(encoded(row["evidence"])) + "\n"
+        evidence = row.get("evidence")
+        scope = evidence.get("scope_text") if evidence and row["kind"] == "assessment scope snapshot" else None
+        if isinstance(scope, str):
+            result += "  Evidence: " + markdown(encoded({k: v for k, v in evidence.items() if k != "scope_text"})) + "\n\n"
+            result += scope_block(scope)
+        elif evidence:
+            result += "  Evidence: " + markdown(encoded(evidence)) + "\n"
         return result + "\n"
+
+    def include_assessment_scope(self):
+        """Append an approved snapshot once, including older sessions on resume."""
+        with self.lock:
+            policy = self.session.metadata.get("sentinel_review") or {}
+            if (self.session.metadata.get("mode") not in {"cautious-professional", "cautious-professional-pending"}
+                    or not policy.get("enabled")):
+                return
+            checksum = policy.get("scope_sha256")
+            if not isinstance(checksum, str) or not re.fullmatch(r"[a-f0-9]{64}", checksum):
+                raise ValueError("The approved assessment scope checksum is missing or invalid.")
+            if self.scope_sha256 == checksum:
+                return
+            scope = private_read(self.session.folder / "assessment-scope.md", newline="")
+            if hashlib.sha256(scope.encode()).hexdigest() != checksum:
+                raise ValueError("The saved assessment scope does not match its approved checksum.")
+            for row in self.records():
+                evidence = row.get("evidence") or {}
+                if row["kind"] == "assessment scope snapshot" and evidence.get("scope_sha256") == checksum:
+                    if evidence.get("scope_text") != scope:
+                        raise ValueError("The journal scope entry does not match the approved snapshot.")
+                    self.scope_sha256 = checksum
+                    return
+            self.add("assessment scope snapshot",
+                     "Approved scope copied from this assessment's saved snapshot. "
+                     "SHA-256 covers the original file; control characters are escaped in the Markdown view.",
+                     evidence={"file": "assessment-scope.md", "scope_sha256": checksum, "scope_text": scope,
+                               "assessment": self.session.metadata["assessment_inputs"]}, pending=False)
+            self.scope_sha256 = checksum
 
     def clear(self, reason="Journal cleared by user; recording starts here."):
         # One atomic authoritative reset; never delete transcripts, scope or datasets.
@@ -137,6 +182,7 @@ class Journal:
         }
         private_write(self.events, encoded(row) + "\n")
         self.sequence = 0
+        self.scope_sha256 = None
         self.pending = []
         private_write(self.path, self.heading() + self.render(row))
 

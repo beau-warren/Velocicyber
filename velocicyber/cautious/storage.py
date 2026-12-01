@@ -37,6 +37,7 @@ def activate(session, scrubber, identity, exceptions=(), reviewer=None):
     if reviewer:
         journal.add("sentinel reviewer consent", "Reviewer: " + reviewer["model"],
                     evidence={"scope_sha256": reviewer["scope_sha256"], "reviewer": reviewer["model"]}, pending=False)
+    journal.include_assessment_scope()
     session.save(mode=MODE, assessment_reference=identity.reference, journal_enabled=True,
                  identity_verification="unverified", assessment_inputs=identity.inputs(),
                  title=session.metadata.get("title") or "Assessment " + identity.reference)
