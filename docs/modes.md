@@ -218,9 +218,11 @@ snapshot, so later edits to the shared scope do not rewrite the record. Control
 characters are displayed as escapes; the checksum covers the original snapshot.
 
 Journal summaries still use the selected coding model. Assessment metadata,
-scope snapshots and network evidence are not included in those summary requests. Tool outputs may
-independently contain sensitive target/identity data and can enter normal model
-context or collected training records when collection is enabled.
+scope snapshots and network evidence are not included in those summary requests.
+The separate sentinel-review dataset can still include scope under the existing
+collection/upload permissions. Tool outputs may independently contain sensitive
+target/identity data and enter normal model context or collected training records
+when collection is enabled.
 
 The UTC window is enforced before actions and requests. Start a new assessment
 with an authorized window when it expires. Normal shutdown stops the task and
