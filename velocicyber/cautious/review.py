@@ -3,6 +3,7 @@
 import copy
 import hashlib
 import json
+import re
 import threading
 import uuid
 from datetime import datetime, timezone
@@ -11,7 +12,7 @@ from velocicyber.journal import append_private
 
 # Do not expose multiplexers, subagents, arbitrary MCP tools or engine configuration tools.
 # One approval covers one visible tool invocation; scripts can still contain several commands.
-TOOLS = frozenset({"exec_command", "write_stdin", "bash", "read", "write", "edit", "glob", "grep", "apply_patch"})
+TOOLS = frozenset({"exec_command", "write_stdin", "read", "write", "edit", "glob", "grep", "apply_patch"})
 INSTRUCTIONS = (
     "\nCAUTIOUS & PROFESSIONAL: Before EVERY tool call, include a short, plain-language "
     "purpose in the SAME assistant response's content. State intended effects and risks. "
@@ -20,6 +21,16 @@ INSTRUCTIONS = (
     "jobs, or unattended loops. Prefer small, reviewable steps. An approval is only for the "
     "exact displayed invocation, never for follow-up actions. Do not claim execution before "
     "receiving its result. If stopped, do not automatically repeat a possibly completed action.\n"
+    "Networking is isolated. Direct curl, sockets, DNS and SSH cannot connect. Use the read-only "
+    "velocicyber-net helper: velocicyber-net http --url URL --connect-ip IP --method GET "
+    "--summary 'Explain this exact request'. Optional --headers JSON and --body-file PATH. "
+    "The operator must verify a target via /Modes first. Never claim to verify it yourself. "
+    "DNS/TCP/SSH require named exceptions and an additional per-use review: "
+    "velocicyber-net dns|tunnel --exception NAME_OR_JSON --summary 'Explain this exact use'. "
+    "New exception JSON: name, protocol (dns/tcp/ssh), ip, port (integer), purpose; DNS also "
+    "requires query and query_type (A/AAAA). For SSH use the tunnel helper as ProxyCommand; "
+    "do not try to open the sandbox or bypass the broker. Each HTTP request and exception "
+    "use waits for its own explicit approval. Saved names never grant ongoing permission.\n"
 )
 
 
@@ -35,8 +46,18 @@ class ReviewGate:
         self.pending = None
         self.closed = False
         self.seen = set()
+        self.active_commands = set()
+        self.current_action = None
+        self.calls = {}
+        self.reported_results = set()
+        self.execution_unresolved = False
+        self.running_session = None
 
     def prepare(self, request):
+        with self.condition:
+            if self.closed:
+                raise ReviewStopped("Assessment review is stopped; no provider request is allowed.")
+        self.observe_results(request)
         forwarded = copy.deepcopy(request)
         forwarded["parallel_tool_calls"] = False
         if "tools" in forwarded:
@@ -61,6 +82,8 @@ class ReviewGate:
             raise ReviewStopped("Legacy function calls cannot bypass action review.")
         calls = reply.get("tool_calls") or []
         if not calls:
+            if self.execution_unresolved or self.active_commands:
+                raise ReviewStopped("The model ended with an execution still running or unconfirmed. Inspect its result before continuing.")
             return None
         if len(calls) != 1:
             raise ReviewStopped("Cautious mode requires exactly one tool call. Nothing was executed.")
@@ -84,9 +107,19 @@ class ReviewGate:
             raise ReviewStopped("Background execution and sandbox escalation are not available in Cautious mode.")
         if not isinstance(call.get("id"), str) or not call["id"]:
             raise ReviewStopped("Missing tool-call identity; nothing was executed.")
+        with self.condition:
+            if (self.active_commands or self.execution_unresolved) and function["name"] != "write_stdin":
+                raise ReviewStopped("The previous executable is still running or its result is unconfirmed. Poll it before proposing another action.")
+            if function["name"] == "write_stdin" and (
+                self.running_session is None or str(arguments.get("session_id")) != self.running_session
+            ):
+                raise ReviewStopped("Only the current approved execution session can receive input.")
+        return self._stage(call, summary.strip())
+
+    def _stage(self, call, summary, *, network=False):
         exact = json.dumps(call, sort_keys=True, ensure_ascii=False)
         action = {"id": uuid.uuid4().hex, "call": copy.deepcopy(call), "summary": summary.strip(),
-                  "sha256": hashlib.sha256(exact.encode()).hexdigest()}
+                  "sha256": hashlib.sha256(exact.encode()).hexdigest(), "network": network}
         with self.condition:
             self.identity.check_window()
             if self.closed or self.pending is not None or call["id"] in self.seen:
@@ -122,9 +155,64 @@ class ReviewGate:
                     self.identity.check_window()
                     action = {key: value for key, value in pending.items() if key != "decision"}
                     self.append("released — execution result pending", action)
+                    if not action["network"]:
+                        self.current_action = action
+                        self.calls[action["call"]["id"]] = action
+                        if action["call"]["function"]["name"] in {"exec_command", "write_stdin"}:
+                            self.execution_unresolved = True
+                    self.notify({"type": "cautious.review.closed", "id": action_id})
                     return
+                self.identity.check_window()
                 self.condition.wait(timeout=2)
             heartbeat()
+
+    def observe_results(self, request):
+        # Some native exec versions omit command events from JSON stdout. The
+        # next provider request still contains the actual tool result and handle.
+        with self.condition:
+            for message in request.get("messages") or []:
+                call_id = message.get("tool_call_id")
+                if message.get("role") != "tool" or call_id not in self.calls or call_id in self.reported_results:
+                    continue
+                action = self.calls[call_id]
+                output = message.get("content", "")
+                if not isinstance(output, str):
+                    output = json.dumps(output)
+                self.append("result reported by engine", action, result=output)
+                self.reported_results.add(call_id)
+                if action["call"]["function"]["name"] in {"exec_command", "write_stdin"}:
+                    prefix = output.split("Output:", 1)[0]
+                    running = re.search(r"Process running with session ID (\d+)", prefix)
+                    if running:
+                        self.running_session = running.group(1)
+                        self.execution_unresolved = True
+                    elif re.search(r"Process exited with code -?\d+", prefix):
+                        self.running_session = None
+                        self.execution_unresolved = False
+                self.notify({"type": "cautious.action.result", "id": action["id"],
+                             "tool": action["call"]["function"]["name"], "output": output})
+
+    def observe(self, event):
+        item = event.get("item") or {}
+        if item.get("type") == "command_execution":
+            with self.condition:
+                if event.get("type") == "item.started":
+                    self.active_commands.add(item.get("id"))
+                elif event.get("type") == "item.completed":
+                    self.active_commands.discard(item.get("id"))
+
+    def network_action(self, summary, details):
+        with self.condition:
+            parent = copy.deepcopy(self.current_action)
+            if not parent or self.closed:
+                raise ReviewStopped("No approved executable is active for this network request.")
+        call = {"id": "network-" + uuid.uuid4().hex, "type": "function", "function": {
+            "name": "assessment_network", "arguments": json.dumps({
+                "request": details, "associated_executable": parent["call"],
+                "associated_executable_summary": parent["summary"],
+            }, ensure_ascii=False)}}
+        action_id = self._stage(call, summary, network=True)
+        self.wait(action_id)
 
     def close(self):
         with self.condition:
@@ -133,6 +221,7 @@ class ReviewGate:
                 try:
                     self.append("interrupted — not released", {k: v for k, v in self.pending.items() if k != "decision"})
                 finally:
+                    self.notify({"type": "cautious.review.closed", "id": self.pending["id"]})
                     self.pending = None
                     self.condition.notify_all()
 

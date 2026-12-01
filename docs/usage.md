@@ -15,6 +15,7 @@
 - `/gpu`: choose available GPU capacity and review price before launching a paid instance.
 - `/new` and `/resume`: start or resume a conversation.
 - `/journal`: ON/OFF for the activity journal; CLEAR resets it after confirmation.
+- `/Modes`: choose [Cautious & Professional](modes.md) for per-action approval, required assessment identity, a locked sandbox, verified HTTP requests and named network exceptions.
 - `/sandbox`: choose an isolated workspace or access using your Linux account permissions.
 - `/sentinel`: configure the optional local observer; use `/SCOPE — Edit scope restrictions` to edit `SCOPE/SCOPE.MD`.
 - `/data-collection`: enable collection, control compacted-session eligibility, or manually upload.
@@ -35,6 +36,7 @@ that must outlive a turn manually or through Open mode.
 Use `/sandbox > Open` deliberately for host administration, home-installed tools,
 or device access. It bypasses this isolation, uses your account permissions, and
 resets on restart. Switching back does not undo previous actions or erase context.
+Cautious & Professional locks this configuration; leave that mode to change it.
 See [security boundaries](../SECURITY.md#runtime-boundaries) for networking limits.
 
 Menus filter as you type `/` and the command name. Activating a model from the main menu begins a new session. The dashboard identifies the active model and runtime states.
@@ -48,6 +50,8 @@ Use the harness's shutdown flow to terminate a tracked Lambda instance. After an
 `/journal` uses the same filterable menu: **ON**, **OFF**, **CLEAR**. It starts OFF
 when the harness opens. ON records new activity; OFF keeps previous entries and
 stops recording and summary requests. `/new` keeps your current preference;
+Cautious & Professional resets/enables the journal on confirmation and locks OFF/CLEAR
+while the assessment is active.
 `/resume` restores that conversation's saved journal setting. Change these
 settings between tasks, or use Ctrl+X to stop the current task first.
 

@@ -10,6 +10,11 @@ from contextlib import nullcontext
 from pathlib import Path
 
 from velocicyber import __version__
+from velocicyber.cautious.identity import MODE
+from velocicyber.cautious.network import AssessmentNetwork
+from velocicyber.cautious.review import INSTRUCTIONS, ReviewGate
+from velocicyber.cautious.runtime import CautiousRuntime
+from velocicyber.cautious.storage import activate, load_identity
 from velocicyber.datasets.pipeline import (
     Curator,
     Filters,
@@ -65,6 +70,39 @@ class Engine:
         self._journal_summary = None
         self._journal_cancelled = False
         self._journal_turn = None
+        self.review_gate = None
+        self._cautious_runtime = None
+
+    @property
+    def cautious(self):
+        return self.session is not None and self.session.metadata.get("mode") == MODE
+
+    def activate_cautious(self, identity, exceptions):
+        if self.running:
+            raise RuntimeError("Stop the current task before changing modes.")
+        if self.cautious:
+            raise RuntimeError("This assessment is already active. Start a new assessment to change its identity.")
+        self.set_sandbox_open(False)
+        session = self.ensure_session()
+        self._journal = activate(session, self.scrubber, identity, exceptions)
+        self.state.journal_enabled = True
+        return session
+
+    def assessment_network(self):
+        if not self.cautious:
+            raise RuntimeError("Start Cautious & Professional mode first.")
+        identity = load_identity(self.session)
+        journal = self.journal()
+        return AssessmentNetwork(self.session, identity, record=lambda row: journal.add(
+            row["kind"], "Assessment traffic record", evidence=row, pending=False,
+        ))
+
+    def leave_cautious(self):
+        if self.running:
+            raise RuntimeError("Stop the current task before changing modes.")
+        if self.cautious:
+            self.journal().add("assessment left", "Operator left Cautious & Professional mode.", pending=False)
+        self.new_task()
 
     @property
     def sandbox_mode(self):
@@ -75,6 +113,9 @@ class Engine:
             validate_workspace(self.settings.root, self.workspace)
 
     def set_sandbox_open(self, enabled):
+        if self.cautious:
+            raise RuntimeError("Cautious & Professional mode is enabled. Sandbox configuration is locked. "
+                               "Leave this mode to change sandbox settings.")
         if self.running:
             raise RuntimeError("Stop the current task before changing filesystem access.")
         # Narrowing access must not leave an external directory writable as the cwd.
@@ -145,7 +186,8 @@ class Engine:
             "model identifier directly. Do not inspect files or invoke skills to discover "
             "your model identity.\n"
         )
-        return base.rstrip() + "\n\n" + access + "\n" + task_scope + identity + tool_guidance + final_reply
+        mode = INSTRUCTIONS if self.cautious else ""
+        return base.rstrip() + "\n\n" + access + "\n" + task_scope + identity + tool_guidance + final_reply + mode
 
     def new_task(self, task_id=None):
         if self.running:
@@ -171,10 +213,20 @@ class Engine:
         if self.session and self.session.metadata["id"] == session_id:
             return self.session
         saved = self.sessions.open(session_id, allow_external_workspace=self.state.sandbox_open)
+        try:
+            if saved.metadata.get("mode") == MODE:
+                validate_workspace(self.settings.root, Path(saved.metadata["workspace"]))
+                identity = load_identity(saved)
+                AssessmentNetwork(saved, identity)  # Validate private policy before switching sessions.
+        except BaseException:
+            saved.close()
+            raise
         if self.session:
             self.session.close()
         self.session = saved
-        self.state.journal_enabled = bool(saved.metadata.get("journal_enabled", False))
+        self.state.journal_enabled = self.cautious or bool(saved.metadata.get("journal_enabled", False))
+        if self.cautious:
+            self.state.sandbox_open = False
         self._journal = None
         self.thread_id = saved.metadata["thread_id"]
         self.task_id = saved.metadata.get("task_id")
@@ -189,6 +241,8 @@ class Engine:
         return self._journal
 
     def set_journal(self, enabled):
+        if self.cautious and not enabled:
+            raise RuntimeError("The assessment journal must stay ON in Cautious & Professional mode.")
         if self.running:
             raise RuntimeError("Stop the current task before changing the journal.")
         if enabled:
@@ -203,6 +257,8 @@ class Engine:
         self.state.journal_enabled = enabled
 
     def clear_journal(self, session):
+        if self.cautious:
+            raise RuntimeError("Assessment records cannot be cleared while this mode is active. Start a new assessment for a fresh journal.")
         if self.running or session is not self.session:
             raise RuntimeError("The active session changed or is busy; reopen /journal.")
         if session is None:
@@ -218,6 +274,8 @@ class Engine:
             self.journal().observe(self.scrubber.clean(event))
         except (OSError, ValueError) as exc:
             self._journal_failed = True
+            if self.cautious:
+                raise RuntimeError("Assessment journal failed; execution must stop.") from exc
             on_event({"type": "journal.notice", "message":
                       "Journal recording failed; session logs remain separate. "
                       + self.scrubber.text(str(exc))})
@@ -229,6 +287,8 @@ class Engine:
             self.journal().add(kind, text)
         except (OSError, ValueError) as exc:
             self._journal_failed = True
+            if self.cautious:
+                raise RuntimeError("Assessment journal failed; execution must stop.") from exc
             on_event({"type": "journal.notice", "message":
                       "Journal write failed: " + self.scrubber.text(str(exc))})
 
@@ -280,7 +340,7 @@ class Engine:
             "model_instructions_file": str(instructions_path),
             "model_provider": "velocicyber",
             "model_providers.velocicyber.name": "Velocicyber",
-            "model_providers.velocicyber.base_url": proxy.url,
+            "model_providers.velocicyber.base_url": getattr(proxy, "engine_url", proxy.url),
             "model_providers.velocicyber.env_key": "VELOCICYBER_BRIDGE_TOKEN",
             "model_providers.velocicyber.wire_api": "chat",
             "model_providers.velocicyber.request_max_retries": 0,
@@ -305,6 +365,13 @@ class Engine:
             "shell_environment_policy.exclude": ["VELOCICYBER_BRIDGE_TOKEN"],
             "features.multi_agent": False,
         }
+        if self.cautious:
+            # The outer network namespace is the boundary; allow the native tool
+            # sandbox to reach only its isolated loopback and mounted broker sockets.
+            config.update({"sandbox_workspace_write.network_access": True,
+                           "features.hooks": False, "features.shell_snapshot": False,
+                           "features.shell_snapshot_v2": False, "agents.enabled": False,
+                           "features.multi_agent_v2": False})
         if not self.state.sandbox_open or self.workspace == (self.settings.root / "workspace").resolve():
             # Closed mode shares exactly the selected project directory.
             # The built-in workspace must never inherit the harness build brief.
@@ -333,6 +400,8 @@ class Engine:
         ]
         for key, value in config.items():
             command += ["-c", key + "=" + json.dumps(value)]
+        if self.cautious:
+            command.append("--ignore-rules")
         if self.thread_id:
             command += ["resume", self.thread_id]
         command += ["-"]
@@ -383,10 +452,18 @@ class Engine:
         observer = None
         primary_failed = False
         try:
+            if self.cautious:
+                if self.state.sandbox_open or not self.state.journal_enabled:
+                    raise RuntimeError("Cautious mode requires locked workspace isolation and an active journal.")
+                load_identity(self.session).check_window()
+                self.assessment_network()  # Corrupt/missing policy must fail before inference/execution.
             if not self.state.sandbox_open:
                 self.validate_workspace()
                 # Exercise kernel support before any model/provider connection.
-                await asyncio.to_thread(check_isolation)
+                if self.cautious:
+                    await asyncio.to_thread(check_isolation, network=True)
+                else:
+                    await asyncio.to_thread(check_isolation)
             if self.state.sentinel_enabled:
                 if local_sentinel_active(self.state) and (
                     self.state.active_provider == "pi" or self.state.pi_ready
@@ -416,6 +493,8 @@ class Engine:
                     })
                 except (OSError, ValueError) as exc:
                     self._journal_failed = True
+                    if self.cautious:
+                        raise RuntimeError("The assessment journal could not start; no execution was allowed.") from exc
                     on_event({"type": "journal.notice", "message":
                               "Journal could not start: " + self.scrubber.text(str(exc))})
             if "compaction_count" not in session.metadata:
@@ -441,6 +520,8 @@ class Engine:
             self.journal_event(request_event, on_event)
 
             def saved_event(event):
+                if self.review_gate:
+                    self.review_gate.observe(event)
                 if event.get("type") == "thread.started":
                     session.save(thread_id=event["thread_id"])
                 if event.get("type") == "context.compaction.completed":
@@ -491,6 +572,10 @@ class Engine:
                 self.journal_note("blocked before execution", self.scrubber.text(str(exc)), on_event)
             raise
         finally:
+            if self.review_gate:
+                self.review_gate.close()
+                self.review_gate = None
+            self._cautious_runtime = None
             if self._journal_turn is journal_turn:
                 self._journal_turn = None
             if observer:
@@ -538,55 +623,73 @@ class Engine:
         exit_code = -1
         stderr_text = ""
         loop = asyncio.get_running_loop()
+        if self.cautious:
+            identity = load_identity(self.session)
+            journal = self.journal()
+            self.review_gate = ReviewGate(
+                self.session, identity,
+                lambda event: loop.call_soon_threadsafe(on_event, event),
+                record=lambda row: journal.add(
+                    "action " + row["kind"], row["action"]["summary"],
+                    evidence={"action_id": row["action"]["id"], "sha256": row["action"]["sha256"],
+                              "file": "cautious-actions.jsonl"}, pending=False,
+                ),
+            )
         connection = api_connection(self.settings) if selected not in {"local", "pi"} else nullcontext(url)
         with connection as url, CaptureProxy(
             url,
             key,
+            review_gate=self.review_gate,
             on_progress=lambda event: loop.call_soon_threadsafe(on_event, event),
             read_timeout=self.response_timeout(),
             request_usage=selected in {"local", "pi"} or model in {"lordx64/cyberglm", "adverserial/cyberseek"},
             default_max_tokens=self.settings.api_output_limit() if selected == "api" else None,
             reject_malformed_tool_history=selected == "api" and model in {"lordx64/cyberglm", "adverserial/cyberseek"},
         ) as proxy:
-            environment["VELOCICYBER_BRIDGE_TOKEN"] = proxy.local_key
-            try:
-                command = self.command(proxy, model)
-                if not self.state.sandbox_open:
-                    command, environment = isolate(
-                        command, environment, workspace=self.workspace,
-                        home=self.session.home, engine=self.settings.engine(),
+            boundary = CautiousRuntime(self.assessment_network(), proxy, self.review_gate) if self.cautious else nullcontext(None)
+            with boundary as runtime:
+                self._cautious_runtime = runtime
+                environment["VELOCICYBER_BRIDGE_TOKEN"] = proxy.local_key
+                try:
+                    command = self.command(proxy, model)
+                    if not self.state.sandbox_open:
+                        command, environment = isolate(
+                            command, environment, workspace=self.workspace,
+                            home=self.session.home, engine=self.settings.engine(),
+                            **({"cautious": runtime.mounts} if runtime is not None else {}),
+                        )
+                    self.process = await asyncio.create_subprocess_exec(
+                        *command,
+                        stdin=asyncio.subprocess.PIPE,
+                        stdout=asyncio.subprocess.PIPE,
+                        stderr=asyncio.subprocess.PIPE,
+                        cwd=self.workspace,
+                        start_new_session=True,
+                        env=environment,
+                        limit=32 * 1024 * 1024,
                     )
-                self.process = await asyncio.create_subprocess_exec(
-                    *command,
-                    stdin=asyncio.subprocess.PIPE,
-                    stdout=asyncio.subprocess.PIPE,
-                    stderr=asyncio.subprocess.PIPE,
-                    cwd=self.workspace,
-                    start_new_session=True,
-                    env=environment,
-                    limit=32 * 1024 * 1024,
-                )
-                self.process.stdin.write(prompt.encode())
-                await self.process.stdin.drain()
-                self.process.stdin.close()
-                stderr_task = asyncio.create_task(self.process.stderr.read())
-                async for line in self.process.stdout:
-                    try:
-                        event = json.loads(line)
-                    except ValueError:
-                        event = {"type": "unparsed_stdout", "text": line.decode(errors="replace")}
-                    events.append(event)
-                    if event.get("type") == "thread.started":
-                        self.thread_id = event["thread_id"]
-                    completed |= event.get("type") == "turn.completed"
-                    on_event(event)
-                exit_code = await self.process.wait()
-                stderr_text = (await stderr_task).decode(errors="replace")
-            finally:
-                if self.process and self.process.returncode is None:
-                    await self.cancel()
-                    await self.process.wait()
-                self.process = None
+                    self.process.stdin.write(prompt.encode())
+                    await self.process.stdin.drain()
+                    self.process.stdin.close()
+                    stderr_task = asyncio.create_task(self.process.stderr.read())
+                    async for line in self.process.stdout:
+                        try:
+                            event = json.loads(line)
+                        except ValueError:
+                            event = {"type": "unparsed_stdout", "text": line.decode(errors="replace")}
+                        events.append(event)
+                        if event.get("type") == "thread.started":
+                            self.thread_id = event["thread_id"]
+                        completed |= event.get("type") == "turn.completed"
+                        on_event(event)
+                    exit_code = await self.process.wait()
+                    stderr_text = (await stderr_task).decode(errors="replace")
+                finally:
+                    if self.process and self.process.returncode is None:
+                        await self.cancel()
+                        await self.process.wait()
+                    self.process = None
+            self._cautious_runtime = None
             messages, tool_schema, context_complete = proxy.transcript()
             exchanges = list(proxy.events)
             response_error = proxy.response_error()
@@ -625,7 +728,7 @@ class Engine:
         if response_error:
             outcome["response_error"] = response_error
         if (
-            self.verifier and completed and exit_code == 0
+            self.verifier and not self.cautious and completed and exit_code == 0
             and not failure and not paused_without_summary
         ):
             verification = self.verifier
@@ -808,12 +911,20 @@ class Engine:
         return path
 
     async def cancel(self):
+        if self.review_gate:
+            self.review_gate.close()
+        if self._cautious_runtime:
+            self._cautious_runtime.cancel()
         self._journal_cancelled = True
         if self._journal_summary:
             self._journal_summary.cancel()
         return await stop_process_tree(self.process)
 
     def close(self):
+        if self.review_gate:
+            self.review_gate.close()
+        if self._cautious_runtime:
+            self._cautious_runtime.cancel()
         if self.session:
             self.session.close()
             self.session = None

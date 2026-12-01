@@ -153,6 +153,8 @@ def test_approval_is_durable_exact_and_never_reusable(gate):
     assert all(row["assessment"] == gate.identity.inputs() for row in rows)
     assert all(row["action"]["call"] == original["call"] for row in rows)
     assert (gate.session.folder / "cautious-actions.jsonl").stat().st_mode & 0o777 == 0o600
+    gate.prepare({"messages": [{"role": "tool", "tool_call_id": "call-1", "content":
+                                "Process exited with code 0\nOutput:\nDone"}]})
     with pytest.raises(ReviewStopped, match="duplicated"):
         gate.stage(proposal(), request())
     assert "may have completed" in recovery_notice(gate.session)
@@ -226,10 +228,10 @@ async def test_setup_requires_all_inputs_and_separate_confirmation(settings, ide
             form.query_one("#assessment-" + key, Input).value = value
         await pilot.click("#assessment-confirm")
         assert not results and form.identity is not None
-        assert "clears this session" in form.query_one(TextArea).text
+        assert "clears this session" in form.query_one("#assessment-preview", TextArea).text
         await pilot.pause(0.4)
         await pilot.click("#assessment-confirm")
-        assert len(results) == 1 and results[0].inputs() == identity_values
+        assert len(results) == 1 and results[0][0].inputs() == identity_values
 
 
 async def test_action_review_defaults_to_reject_and_shows_exact_code(settings, gate):
@@ -298,3 +300,56 @@ def test_legacy_function_call_is_rejected(gate):
     with pytest.raises(ReviewStopped, match="Legacy"):
         gate.stage(reply, request())
     assert not records(gate)
+
+
+def test_running_executable_requires_polling_exact_session_before_next_action(gate):
+    first = gate.stage(proposal(), request())
+    gate.decide(first, True)
+    gate.wait(first)
+    gate.prepare({"messages": [{"role": "tool", "tool_call_id": "call-1", "content":
+                                "Chunk ID: fixture\nProcess running with session ID 42\nOutput:\nWorking"}]})
+    next_call = proposal()
+    next_call["tool_calls"][0]["id"] = "call-2"
+    with pytest.raises(ReviewStopped, match="still running"):
+        gate.stage(next_call, request())
+    poll = {"role": "assistant", "content": "Wait for the existing check to finish.", "tool_calls": [{
+        "id": "poll", "type": "function", "function": {"name": "write_stdin", "arguments": '{"session_id":43,"chars":""}'}}]}
+    with pytest.raises(ReviewStopped, match="current approved"):
+        gate.stage(poll, request("write_stdin"))
+    poll["tool_calls"][0]["function"]["arguments"] = '{"session_id":42,"chars":""}'
+    staged = gate.stage(poll, request("write_stdin"))
+    gate.decide(staged, True)
+    gate.wait(staged)
+    gate.prepare({"messages": [{"role": "tool", "tool_call_id": "poll", "content":
+                                "Chunk ID: fixture\nProcess exited with code 0\nOutput:\nDone"}]})
+    assert gate.stage(next_call, request())
+
+
+async def test_mode_menu_border_and_locked_sandbox(settings, identity):
+    app = VelocicyberApp(settings, demo=True)
+    async with app.run_test(size=(90, 38)) as pilot:
+        app.mode_confirmed((identity, []))
+        await pilot.pause()
+        assert app.engine.cautious
+        frame = app.query_one("#mode-frame")
+        assert frame.border_title == "CAUTIOUS & PROFESSIONAL"
+        assert frame.border_subtitle == identity.reference
+        for name in ("mode-frame", "mode-middle", "mode-content"):
+            assert app.query_one("#" + name).styles.border_top[0] == "solid"
+        original = app.screen
+        app.command("sandbox")
+        assert app.screen is original and not app.state.sandbox_open
+        app.command("Modes")
+        await pilot.pause()
+        assert app.screen.id == "modes-menu"
+        app.screen.dismiss(None)
+        await pilot.pause()
+        app.command("new")
+        await pilot.pause()
+        assert app.screen.id == "new-mode"
+        app.screen.dismiss(None)
+        await pilot.pause()
+        assert app.engine.cautious
+        app.leave_mode_confirmed(True)
+        assert not app.engine.cautious
+        assert not app.screen.has_class("cautious")

@@ -68,7 +68,7 @@ def _engine_mounts(arguments, executable):
         _mount(arguments, executable)
 
 
-def isolate(command, environment, *, workspace, home=None, engine=None):
+def isolate(command, environment, *, workspace, home=None, engine=None, cautious=None):
     """Return a Bubblewrap command and a small, deterministic child environment.
 
     No provider secret or user shell/agent config is inherited. The short-lived
@@ -76,6 +76,8 @@ def isolate(command, environment, *, workspace, home=None, engine=None):
     """
     arguments = [bubblewrap(), "--unshare-user", "--unshare-pid", "--unshare-ipc",
                  "--unshare-uts", "--die-with-parent", "--new-session", "--cap-drop", "ALL"]
+    if cautious is not None:
+        arguments.append("--unshare-net")
     for path in SYSTEM_DIRS:
         if Path(path).is_dir():
             _mount(arguments, path)
@@ -111,6 +113,17 @@ def isolate(command, environment, *, workspace, home=None, engine=None):
                 raise ValueError("Conversation control files must not be symlinks.")
             if path.is_file():
                 _mount(arguments, path)
+    if cautious is not None:
+        support = Path(__file__).resolve().parents[1] / "cautious"
+        for source, destination in (
+            (cautious["inference_socket"], "/run/velocicyber/inference.sock"),
+            (cautious["assessment_socket"], "/run/velocicyber/assessment.sock"),
+            (support / "helper.py", "/usr/local/bin/velocicyber-net"),
+            (support / "relay.py", "/run/velocicyber/relay.py"),
+            (support / "restricted_exec.py", "/run/velocicyber/restricted_exec.py"),
+        ):
+            arguments.extend(["--ro-bind", str(source), destination])
+        command = ["/usr/bin/python3", "/run/velocicyber/relay.py", *command]
     _mount(arguments, workspace, writable=True)
     arguments.extend(["--remount-ro", "/", "--chdir", str(workspace), "--", *command])
     child = {k: v for k, v in environment.items() if k in {
@@ -118,14 +131,18 @@ def isolate(command, environment, *, workspace, home=None, engine=None):
     }}
     child.update(PATH=SYSTEM_PATH, HOME="/home/agent", TMPDIR="/tmp",
                  XDG_CACHE_HOME="/tmp/velocicyber-cache")
+    if cautious is not None:
+        child["PATH"] = "/usr/local/bin:" + SYSTEM_PATH
     return arguments, child
 
 
-def check_isolation():
+def check_isolation(*, network=False):
     """Exercise kernel support without contacting providers or running user code."""
     bubblewrap()
     with tempfile.TemporaryDirectory(prefix="velocicyber-sandbox-check-") as temporary:
         command, environment = isolate(["/usr/bin/true"], {}, workspace=Path(temporary))
+        if network:
+            command.insert(1, "--unshare-net")
         try:
             result = subprocess.run(command, env=environment, capture_output=True, timeout=10)
         except (OSError, subprocess.TimeoutExpired) as exc:

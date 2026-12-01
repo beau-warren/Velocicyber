@@ -7,6 +7,7 @@ import json
 import os
 import re
 import stat
+import threading
 import uuid
 from contextlib import nullcontext
 
@@ -56,6 +57,7 @@ def append_private(path, text):
 class Journal:
     def __init__(self, session, scrubber, *, reset=False):
         self.session, self.scrubber = session, scrubber
+        self.lock = threading.RLock()
         self.events = session.folder / "journal-events.jsonl"
         self.path = session.folder / "JOURNAL.MD"
         self.pending = []
@@ -139,12 +141,18 @@ class Journal:
         private_write(self.path, self.heading() + self.render(row))
 
     def add(self, kind, text, *, evidence=None, pending=True):
+        with self.lock:
+            return self._add(kind, text, evidence=evidence, pending=pending)
+
+    def _add(self, kind, text, *, evidence=None, pending=True):
         row = {
             "id": self.sequence + 1,
             "at": utcnow(),
             "kind": kind,
             "text": self.scrubber.text(str(text))[:3000],
         }
+        if self.session.metadata.get("mode") == "cautious-professional":
+            evidence = {**(evidence or {}), "assessment": self.session.metadata["assessment_inputs"]}
         if evidence:
             row["evidence"] = evidence
         append_private(self.events, encoded(row) + "\n")

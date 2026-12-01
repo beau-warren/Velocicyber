@@ -73,6 +73,8 @@ Closed mode uses Linux Bubblewrap to hide personal files and harness credentials
 from the engine and its tools, alongside the engine's write/network restrictions.
 It requires working user namespaces and fails closed if isolation is unavailable.
 Open mode grants access using your Linux account's permissions.
+[Cautious & Professional](docs/modes.md) adds per-action approval, a locked sandbox,
+and verified assessment HTTP identity with individually approved network exceptions.
 The sentinel is reactive and cannot guarantee prevention of harmful actions.
 
 See [Security boundaries](SECURITY.md#runtime-boundaries) for current protections,
@@ -157,6 +159,7 @@ style. Activating a model from the home screen starts a new conversation; use
 | `/new`, `/resume`, `/home` | Start, resume, or return to the main menu |
 | `/queue` | Inspect, pause, resume, or clear queued prompts |
 | `/journal` | Turn the session journal ON/OFF, or CLEAR it after confirmation |
+| `/Modes` | Choose Normal or Cautious & Professional; manage assessment verification |
 | `/sandbox` | Select an isolated workspace or open access with your account permissions |
 | `/sentinel` | Select the local observer, turn it ON/OFF, or edit scope with `/SCOPE` |
 | `/data-collection`, `/upload-perms` | Control collection, manual/automatic uploads and data retention |
@@ -168,6 +171,9 @@ Optional [activity journals](docs/usage.md#activity-journals) record attempts an
 results as they happen, with a short model summary after completed turns.
 `/journal` starts OFF; ON uses extra tokens. CLEAR resets only the current journal,
 keeps its ON/OFF setting, and preserves conversation history and original logs.
+Cautious & Professional requires a journal, resets it on confirmed activation,
+and keeps OFF/CLEAR locked until you leave that assessment. Its identity and mode
+are restored through `/resume`; see the [assessment workflow](docs/modes.md).
 
 Enter queues a prompt while the agent is busy. **Ctrl+X** stops the current task
 and pauses the queue. Use `/quit` for normal shutdown; after a crash or power

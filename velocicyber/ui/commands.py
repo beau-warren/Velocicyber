@@ -11,6 +11,7 @@ CONTROLS = [
     ("resume", "Resume saved conversation"),
     ("journal", "Activity journal — ON / OFF / CLEAR"),
     ("sandbox", "Sandbox / filesystem access"),
+    ("modes", "Workflow mode — Normal / Cautious & Professional"),
 ]
 
 COMMANDS = CONTROLS + [
@@ -27,4 +28,4 @@ COMMANDS = CONTROLS + [
 
 def command_name(name):
     """User-facing command name; keep internal routing IDs and shortcuts stable."""
-    return "local & cloud models" if name == "local" else name
+    return {"local": "local & cloud models", "modes": "Modes"}.get(name, name)
