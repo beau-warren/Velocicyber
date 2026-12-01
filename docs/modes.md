@@ -145,7 +145,9 @@ There is no general “open networking” switch within this mode.
 `/resume` labels assessment sessions **CAUTIOUS & PROFESSIONAL · SEC-YYYYMMDD**,
 including assessments saved before the first model turn. It restores the fixed
 identity, verified target records, named exception catalog and locked sandbox.
-Every new action still requires fresh approval. After an interruption, inspect
+Every new action still requires fresh approval. If initial setup itself is interrupted,
+that entry is marked SETUP INCOMPLETE and cannot execute; start a new assessment.
+After an interruption, inspect
 actual effects before repeating a command: it may have completed before the crash.
 Approvals themselves are never restored or automatically replayed.
 

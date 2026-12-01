@@ -9,6 +9,8 @@ from velocicyber.journal import Journal
 
 
 def load_identity(session):
+    if session.metadata.get("mode") != MODE:
+        raise ValueError("Assessment setup was interrupted. No actions are allowed; start a new assessment.")
     identity = AssessmentIdentity.restore(json.loads(private_read(session.folder / "assessment-identity.json")))
     if (session.metadata.get("assessment_reference") != identity.reference
             or session.metadata.get("assessment_inputs") != identity.inputs()):
@@ -20,6 +22,10 @@ def activate(session, scrubber, identity, exceptions=()):
     # Called only after the operator's final confirmation. Do not change original logs.
     identity = AssessmentIdentity.restore(identity.to_dict())
     exceptions = exception_list(list(exceptions))
+    # Persist the restrictive intent first. A crash during setup must not resume
+    # the previous normal session as though this confirmation never happened.
+    session.save(mode=MODE + "-pending", assessment_reference=identity.reference,
+                 assessment_inputs=identity.inputs(), journal_enabled=True)
     AssessmentNetwork.initialize(session, exceptions)
     private_write(session.folder / "assessment-identity.json", json.dumps(identity.to_dict()) + "\n")
     journal = Journal(session, scrubber, reset=True)

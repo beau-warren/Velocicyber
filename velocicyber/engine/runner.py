@@ -75,7 +75,7 @@ class Engine:
 
     @property
     def cautious(self):
-        return self.session is not None and self.session.metadata.get("mode") == MODE
+        return self.session is not None and self.session.metadata.get("mode") in {MODE, MODE + "-pending"}
 
     def activate_cautious(self, identity, exceptions):
         if self.running:
@@ -214,7 +214,7 @@ class Engine:
             return self.session
         saved = self.sessions.open(session_id, allow_external_workspace=self.state.sandbox_open)
         try:
-            if saved.metadata.get("mode") == MODE:
+            if saved.metadata.get("mode") in {MODE, MODE + "-pending"}:
                 validate_workspace(self.settings.root, Path(saved.metadata["workspace"]))
                 identity = load_identity(saved)
                 AssessmentNetwork(saved, identity)  # Validate private policy before switching sessions.

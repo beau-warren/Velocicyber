@@ -765,6 +765,8 @@ class VelocicyberApp(App):
         screen.set_class(active, "cautious")
         frame = self.query_one("#mode-frame")
         frame.border_title = CAUTIOUS_LABEL if active else ""
+        if active and self.engine.session.metadata.get("mode", "").endswith("-pending"):
+            frame.border_title += " · SETUP INCOMPLETE"
         frame.border_subtitle = self.engine.session.metadata["assessment_reference"] if active else ""
         if changed:
             self.header_width = None
@@ -842,6 +844,8 @@ class VelocicyberApp(App):
                      "Use /Modes > Verify target. Automatic verifiers are disabled in this mode.")
         except (OSError, ValueError, RuntimeError) as error:
             self.say("Mode could not start: " + str(error))
+        finally:
+            self.refresh_mode_frame()
 
     def leave_mode_confirmed(self, approved):
         if approved is not True or self.busy or self.mode_busy:
@@ -989,7 +993,8 @@ class VelocicyberApp(App):
                         (
                             row["id"],
                             (CAUTIOUS_LABEL + " · " + row.get("assessment_reference", "") + " · "
-                             if row.get("mode") == "cautious-professional" else "")
+                             if row.get("mode") in {"cautious-professional", "cautious-professional-pending"} else "")
+                            + ("SETUP INCOMPLETE · " if row.get("mode", "").endswith("-pending") else "")
                             + f"{row['updated_at'][:16].replace('T', ' ')} UTC · {row['title']} · {row['model']}",
                         )
                         for row in sessions

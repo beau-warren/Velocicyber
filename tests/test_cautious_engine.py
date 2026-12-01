@@ -291,3 +291,28 @@ async def test_interrupted_native_action_is_not_replayed_on_resume(settings, nat
         server.shutdown()
         server.server_close()
         thread.join(timeout=2)
+
+
+
+def test_setup_storage_failure_never_reopens_normal_execution(settings, identity, monkeypatch):
+    from velocicyber.cautious.network import AssessmentNetwork
+    engine = Engine(settings, State())
+    session = engine.ensure_session()
+
+    def fail(*_):
+        raise OSError("Disk unavailable")
+
+    monkeypatch.setattr(AssessmentNetwork, "initialize", fail)
+    with pytest.raises(OSError):
+        engine.activate_cautious(identity, [])
+    assert engine.cautious and session.metadata["mode"].endswith("-pending")
+    with pytest.raises(RuntimeError, match="locked"):
+        engine.set_sandbox_open(True)
+    with pytest.raises(ValueError, match="interrupted"):
+        engine.assessment_network()
+    saved = session.metadata["id"]
+    engine.close()
+    assert engine.sessions.list()[0]["assessment_reference"] == identity.reference
+    with pytest.raises(ValueError, match="interrupted"):
+        engine.resume_session(saved)
+    engine.close()
