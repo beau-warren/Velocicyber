@@ -1,6 +1,7 @@
 """Deliberate assessment setup and per-action review, without implicit approval."""
 
 import json
+import unicodedata
 
 from textual import on
 from textual.binding import Binding
@@ -121,8 +122,12 @@ class ActionReview(ModalScreen):
             yield Label(LABEL + " · " + self.reference, markup=False)
             yield Label("Proposed action — has not executed. Review the purpose AND all arguments.", markup=False)
             with VerticalScroll(id="action-summary"):
-                yield Static(self.action["summary"], markup=False)
-            yield TextArea(json.dumps(self.action["call"], indent=2, ensure_ascii=False),
+                summary = "".join(
+                    f"\\u{ord(char):04x}" if unicodedata.category(char).startswith("C") and char not in "\n\t" else char
+                    for char in self.action["summary"]
+                )
+                yield Static(summary, markup=False)
+            yield TextArea(json.dumps(self.action["call"], indent=2),
                            id="action-code", read_only=True, soft_wrap=True)
             yield Static("Exact call SHA-256: " + self.action["sha256"], id="action-digest", markup=False)
             yield Label("Approve only this invocation; scripts may contain multiple commands. Esc rejects.", markup=False)

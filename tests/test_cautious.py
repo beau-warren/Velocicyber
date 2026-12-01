@@ -9,7 +9,7 @@ from urllib.parse import unquote
 
 import httpx
 import pytest
-from textual.widgets import Input, TextArea
+from textual.widgets import Input, Static, TextArea
 
 from velocicyber.cautious.identity import FIELDS, HEADER, AssessmentIdentity
 from velocicyber.cautious.review import ReviewGate, ReviewStopped, recovery_notice
@@ -235,7 +235,10 @@ async def test_setup_requires_all_inputs_and_separate_confirmation(settings, ide
 
 
 async def test_action_review_defaults_to_reject_and_shows_exact_code(settings, gate):
-    gate.stage(proposal(), request())
+    reply = proposal()
+    reply["content"] += "\x1b[31m\u202e"
+    reply["tool_calls"][0]["function"]["arguments"] = json.dumps({"cmd": "printf café\u202e"}, ensure_ascii=False)
+    gate.stage(reply, request())
     app = VelocicyberApp(settings, demo=True)
     results = []
     async with app.run_test(size=(85, 30)) as pilot:
@@ -244,6 +247,10 @@ async def test_action_review_defaults_to_reject_and_shows_exact_code(settings, g
         await pilot.pause()
         assert app.focused.id == "action-reject"
         assert json.loads(screen.query_one(TextArea).text) == gate.pending["call"]
+        assert "\u202e" not in screen.query_one(TextArea).text
+        summary = screen.query_one("#action-summary Static", Static).render().plain
+        assert "\x1b" not in summary and "\u202e" not in summary
+        assert "\\u001b" in summary and "\\u202e" in summary
         await pilot.press("escape")
         assert results == [False]
 
