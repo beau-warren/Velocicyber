@@ -515,3 +515,28 @@ async def test_failed_api_self_check_cleans_gateway_and_does_not_advertise_ready
         await runtime.start()
     assert phases == ["start", "stop"]
     assert not runtime.state.sentinel_ready and not runtime.state.sentinel_url
+
+
+@pytest.mark.parametrize("approve", [True, False])
+async def test_pending_network_decision_holds_next_inference_without_racing_review(settings, approve):
+    engine = Engine(settings, State(sentinel_enabled=True, sentinel_ready=True))
+    identity = setup(engine)
+    gate = ReviewGate(engine.session, identity, lambda _: None)
+    action = gate._stage({"id": "network-1", "function": {"name": "assessment_network", "arguments": "{}"}},
+                         "Review exact endpoint", network=True)
+    polling = asyncio.create_task(asyncio.to_thread(gate.prepare, request()))
+    await asyncio.sleep(0.05)
+    assert not polling.done()
+    if approve:
+        gate.decide(action, True)
+        gate.wait(action)
+        forwarded = await asyncio.wait_for(polling, 3)
+        assert forwarded["parallel_tool_calls"] is False
+    else:
+        gate.decide(action, False)
+        with pytest.raises(ReviewStopped, match="Operator rejected"):
+            gate.wait(action)
+        with pytest.raises(ReviewStopped, match="stopped while waiting"):
+            await asyncio.wait_for(polling, 3)
+    gate.close()
+    engine.close()

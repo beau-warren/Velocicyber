@@ -63,6 +63,15 @@ class ReviewGate:
             if self.closed:
                 raise ReviewStopped("Assessment review is stopped; no provider request is allowed.")
         self.observe_results(request)
+        # A running executable may be waiting for a human-only network decision.
+        # Hold the engine's next inference/poll request instead of racing a second
+        # review against that pending decision (and spending tokens while waiting).
+        with self.condition:
+            while self.pending and self.pending.get("network") and not self.closed:
+                self.identity.check_window()
+                self.condition.wait(timeout=2)
+            if self.closed:
+                raise ReviewStopped("Assessment review stopped while waiting for network approval.")
         forwarded = copy.deepcopy(request)
         forwarded["parallel_tool_calls"] = False
         if "tools" in forwarded:
@@ -161,6 +170,8 @@ class ReviewGate:
                         self.notify({"type": "cautious.review.closed", "id": action_id})
                         if pending.get("retry") and pending.get("actor", "").startswith("sentinel:"):
                             raise ReviewDenied("Sentinel denied this action before execution: " + pending["reason"])
+                        self.closed = True
+                        self.condition.notify_all()
                         raise ReviewStopped("Operator rejected the proposed action; it was not executed.")
                     self.identity.check_window()
                     self.validate_release()
