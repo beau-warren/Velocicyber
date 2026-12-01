@@ -43,6 +43,44 @@ conversation logs remain. An external Open-mode workspace returns to the default
 workspace. Blue, pink and green borders show **CAUTIOUS & PROFESSIONAL** and the
 assessment reference.
 
+<a name="optional-sentinel-reviewer"></a>
+
+## ![Optional sentinel reviewer](../assets/docs/headings/h2-optional-sentinel-reviewer.svg)
+
+During setup, choose **YES** to use the sentinel already selected and running in
+`/sentinel`, or **NO** (default) to review every action yourself. Provide a valid
+`SCOPE/SCOPE.MD` first. The confirmation names the reviewer and scope checksum;
+the assessment saves that exact scope and reviewer for recovery.
+
+The UI shows **Sentinel Reviewing...**, then **Approved**, **Denied**, or a request
+for your input. It reviews the full proposed executable and the main model's
+summary together. A local sentinel can approve clearly permitted actions only
+with a complete decision, explanation and exact scope quotes. Timeouts, malformed
+answers, insufficient context and ambiguity require human review, never automatic
+approval. A score-only response is insufficient for delegated approval.
+
+**CyberSeek gives recommendations with final human confirmation.** Its API receives
+scope, task context and proposed code; provider charges apply. This preserves human
+review under [Adverserial's published terms, section 6](https://adverserial.ai/terms).
+Network requests/exceptions, identity verification, and interactive executable input
+remain operator-controlled with every reviewer. Sentinel review cannot loosen the
+sandbox, identity checks, UTC window or named-exception requirements.
+
+A denial withholds the executable and explains why to both you and the coding
+model. The model may propose a different in-scope action; three consecutive denied
+proposals pause for operator input. Human rejection stops the task. An approval
+belongs only to that exact invocation. Current code/summary and verdict appear in
+the session, and review records stay in the assessment audit trail.
+
+Resume requires the same reviewer to be enabled and the approved scope unchanged.
+After editing scope, start a new assessment to consent to it. Normal observation
+is not run a second time for actions already using delegated review. With collection
+enabled, reviewer predictions also use the existing separate sentinel dataset and
+shared upload permissions; they are not verified training labels. Coding exchanges
+containing withheld/revised proposals are conservatively excluded from complete
+main-agent training examples. Model review remains fallible and cannot prove the
+future effects of arbitrary scripts, unseen files, or changing external systems.
+
 <a name="review-each-action"></a>
 
 ## ![Review each action](../assets/docs/headings/h2-review-each-action.svg)

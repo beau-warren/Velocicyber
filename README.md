@@ -52,8 +52,8 @@ choosing hardware.
   receive notices when context compaction occurs.
 - Choose an isolated workspace or open filesystem access using your
   Linux account's permissions.
-- Use a local sentinel to review executable tool actions against `SCOPE/SCOPE.MD`
-  asynchronously and stop a task after a possible violation is detected.
+- Use Qwen, Granite or CyberSeek as a sentinel against `SCOPE/SCOPE.MD`; choose
+  reactive observation or optional pre-execution review in Cautious & Professional.
 - Collect and prepare main-agent and sentinel data, with optional manual or
   automatic publication to separate Hugging Face datasets you configure.
 - Check harness and engine releases on launch. Optionally install tested repo
@@ -75,7 +75,8 @@ It requires working user namespaces and fails closed if isolation is unavailable
 Open mode grants access using your Linux account's permissions.
 [Cautious & Professional](docs/modes.md) adds per-action approval, a locked sandbox,
 and verified assessment HTTP identity with individually approved network exceptions.
-The sentinel is reactive and cannot guarantee prevention of harmful actions.
+Optional sentinel review holds proposed actions for a verdict; CyberSeek recommendations
+still require human confirmation. Model judgments can be wrong.
 
 See [Security boundaries](SECURITY.md#runtime-boundaries) for current protections,
 privacy considerations, and known limitations.
@@ -91,7 +92,7 @@ see the [reporting instructions](SECURITY.md#reporting-and-release-status).
 | API coding | <ul><li>CyberKimi</li><li>CyberGLM</li><li>CyberSeek</li></ul> |
 | Raspberry Pi CPU coding | <ul><li>Qwen3.5-35B-A3B IQK</li><li>BugTrace APEX Mini</li><li>Blackfrost LFM3 1.7B Q8</li></ul> |
 | Lambda GPU coding | <ul><li>M.O.G.-SEC 27B (64K or 1M context)</li><li>OrcaCyber Nano</li><li>Flint Mix-24G</li><li>CYBER-FROST 3.8 BF16</li><li>GLM-5.3 Flash EXL3/TensorFold</li><li>SAGE-A1P5 BF16 V2</li><li>Inkling 2 Mini Derisked</li></ul> |
-| Local sentinel | <ul><li>Qwen3.5-35B-A3B IQK</li><li>Granite Guardian 4.1 8B Q4</li></ul> |
+| Sentinel | <ul><li>Qwen3.5-35B-A3B IQK</li><li>Granite Guardian 4.1 8B Q4</li><li>CyberSeek API</li></ul> |
 
 Repository IDs are in [Modules.example.txt](Modules.example.txt); hardware,
 context limits and validation status are in [model setup](docs/models.md) and
@@ -161,7 +162,7 @@ style. Activating a model from the home screen starts a new conversation; use
 | `/journal` | Turn the session journal ON/OFF, or CLEAR it after confirmation |
 | `/Modes` | Choose Normal or Cautious & Professional; manage assessment verification |
 | `/sandbox` | Select an isolated workspace or open access with your account permissions |
-| `/sentinel` | Select the local observer, turn it ON/OFF, or edit scope with `/SCOPE` |
+| `/sentinel` | Select Qwen, Granite or CyberSeek, turn ON/OFF, or edit `/SCOPE` |
 | `/data-collection`, `/upload-perms` | Control collection, manual/automatic uploads and data retention |
 | `/setup` | Revisit skipped setup with hidden credential prompts |
 | `/updates-info`, `/update` | Inspect versions, approve updates, or toggle automatic repo updates on launch |
@@ -208,9 +209,10 @@ predictions are not verified labels. See [data handling](docs/usage.md#data-and-
 - Only one Pi coding model can run at a time. A Pi coding model and local sentinel
   cannot run together; `/sentinel` offers a confirmed swap that unloads the Pi
   coding model and starts the observer. Coding then uses the displayed API or Lambda model.
-- The sentinel is a reactive observer. Reviews can be slow or incorrect, and an
-  action can finish before its verdict. It cannot guarantee scope enforcement or
-  undo completed actions. Prepare a real scope file using [these instructions](SCOPE/README.md).
+- Normal sentinel observation is reactive; actions can finish before a verdict.
+  Optional Cautious-mode review waits before execution but cannot prove code is safe
+  or undo completed actions. Prepare a real scope file using [these instructions](SCOPE/README.md).
+  CyberSeek Sentinel can run alongside a Pi coding model; its reviews use the API.
 - Model context limits, memory needs and startup estimates depend on the selected
   profile. GPU performance depends on the hardware, model and serving configuration.
 - Each installation has separate configuration and runtime data. Run one

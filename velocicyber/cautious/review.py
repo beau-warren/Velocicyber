@@ -38,6 +38,10 @@ class ReviewStopped(RuntimeError):
     """No tool call was released to the engine."""
 
 
+class ReviewDenied(ReviewStopped):
+    """A sentinel withheld the proposal; the coding model may propose a revision."""
+
+
 class ReviewGate:
     def __init__(self, session, identity, notify, *, record=None):
         self.session, self.identity, self.notify = session, identity, notify
@@ -52,6 +56,7 @@ class ReviewGate:
         self.reported_results = set()
         self.execution_unresolved = False
         self.running_session = None
+        self.validate_release = lambda: None
 
     def prepare(self, request):
         with self.condition:
@@ -130,15 +135,17 @@ class ReviewGate:
         self.notify({"type": "cautious.review", **action})
         return action["id"]
 
-    def decide(self, action_id, approved):
+    def decide(self, action_id, approved, *, actor="operator", reason="", retry=False):
         with self.condition:
             pending = self.pending
             if self.closed or not pending or pending["id"] != action_id or pending["decision"] is not None:
                 return False
             if approved:
                 self.identity.check_window()
+                self.validate_release()
             action = {key: value for key, value in pending.items() if key != "decision"}
-            self.append("approved" if approved else "rejected", action)
+            self.append("approved" if approved else "rejected", action, actor=actor, reason=reason)
+            pending.update(actor=actor, reason=reason, retry=bool(retry))
             pending["decision"] = approved is True
             self.condition.notify_all()
             return True
@@ -151,8 +158,12 @@ class ReviewGate:
                 if self.pending["decision"] is not None:
                     pending, self.pending = self.pending, None
                     if pending["decision"] is not True:
+                        self.notify({"type": "cautious.review.closed", "id": action_id})
+                        if pending.get("retry") and pending.get("actor", "").startswith("sentinel:"):
+                            raise ReviewDenied("Sentinel denied this action before execution: " + pending["reason"])
                         raise ReviewStopped("Operator rejected the proposed action; it was not executed.")
                     self.identity.check_window()
+                    self.validate_release()
                     action = {key: value for key, value in pending.items() if key != "decision"}
                     self.append("released — execution result pending", action)
                     if not action["network"]:

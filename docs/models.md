@@ -20,8 +20,7 @@ All use the Adverserial.ai confidential API client. Supply your own
 `ADVERSARIAL_API` key during [setup](installation.md#first-run-setup) or in `.env`;
 the client requires Node.js/npm and its separately installed SDK. API coding
 requires no Lambda instance or local model weights. Provider availability,
-account access and usage charges still apply. These are coding-model choices;
-the sentinel menu contains local models only.
+account access and usage charges still apply. CyberSeek is also available in `/sentinel`, independently of the coding model.
 
 [CyberSeek](https://adverserial.ai/cyberseek) uses the provider's currently served
 **1,048,576-token context** and a **16,384-token maximum per response** in this
@@ -324,15 +323,20 @@ To install later, use `/setup`, or run the relevant command:
 
 <a name="optional-local-sentinel-models"></a>
 
-## ![Optional local sentinel models](../assets/docs/headings/h2-optional-local-sentinel-models.svg)
+<a name="optional-sentinel-models"></a>
 
-Place your scope in [`SCOPE/SCOPE.MD`](../SCOPE/README.md), then choose the observer
-in `/sentinel`. If Pi coding is loaded, confirm the offered swap to unload it and
-start Sentinel. Both choices use the Pi CPU with a **4K review context** and need
-an API or Lambda model for coding; the two Pi roles cannot run concurrently.
+## ![Optional sentinel models](../assets/docs/headings/h2-optional-sentinel-models.svg)
+
+Place your scope in [`SCOPE/SCOPE.MD`](../SCOPE/README.md), then choose `/sentinel`
+→ model. Local choices use the Pi CPU with a **4K review context**; they require
+an API or Lambda coding model. If Pi coding is loaded, confirm the offered swap.
+CyberSeek uses the existing confidential API client, needs no model download or
+GPU, and can run alongside Pi, Lambda or API coding. Confirm scope/code sharing
+and provider usage charges when enabling it.
 
 | Sentinel | Weight source | Weight size | Available RAM needed | Installation |
 | --- | --- | --- | --- | --- |
+| CyberSeek | `adverserial/cyberseek` API | No weights | No local model RAM | Existing Adverserial.ai key/client; checks permitted and denied examples before READY |
 | Qwen3.5-35B-A3B IQK | Same Qwen repository listed above | 12.23 GB, shared with the Pi coding profile | 13 GiB | Reuses a verified Qwen installation; install or repair it through `/local & cloud models` or the Pi installer first |
 | Granite Guardian 4.1 8B Q4 | [ibm-granite/granite-guardian-4.1-8b-GGUF](https://huggingface.co/ibm-granite/granite-guardian-4.1-8b-GGUF) | 5.12 GB | 7 GiB | Downloads the pinned `granite-guardian-4.1-8b-Q4_K_M.gguf` and runtime on first enable if needed; reuses validated files afterward |
 
@@ -342,8 +346,10 @@ weights come from the GGUF repository above. Pins and checksums are in
 sentinel shares [`pi-model.lock.json`](../config/locks/pi-model.lock.json) with
 the coding profile but uses the smaller review context.
 
-The sentinel reviews executable actions asynchronously and can stop an ongoing
-task. It can be slow, wrong or unavailable; actions may finish before its verdict.
-It is not a pre-execution approval gate or a replacement for the workspace
-sandbox. See [data and sentinel behavior](usage.md#data-and-sentinel) for shared
+Normal sentinel observation reviews executable actions asynchronously and can stop
+an ongoing task. [Cautious & Professional](modes.md) can instead hold each action
+for a scoped review. Local models must return a valid decision, reason and actual
+scope quotes to approve; incomplete reviews (including score-only Granite answers)
+fall back to human review. CyberSeek gives recommendations with human confirmation.
+Neither mode makes model judgments reliable or replaces the sandbox. See [data and sentinel behavior](usage.md#data-and-sentinel) for shared
 collection/upload permissions and the separate sentinel dataset.

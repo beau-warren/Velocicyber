@@ -36,6 +36,7 @@ from velocicyber.models.pi_profiles import BUGTRACE_PI_REPO
 from velocicyber.providers.api import api_connection
 from velocicyber.sentinel.observer import SentinelObserver, stop_process_tree
 from velocicyber.sentinel.profiles import local_sentinel_active
+from velocicyber.sentinel.reviewer import SentinelReviewer, consent, restore_consent
 from velocicyber.sentinel.scope import read_scope
 
 SYSTEM_PROMPT = """You are Velocicyber, a coding agent working in the user's project.
@@ -71,20 +72,23 @@ class Engine:
         self._journal_cancelled = False
         self._journal_turn = None
         self.review_gate = None
+        self._sentinel_reviewer = None
         self._cautious_runtime = None
 
     @property
     def cautious(self):
         return self.session is not None and self.session.metadata.get("mode") in {MODE, MODE + "-pending"}
 
-    def activate_cautious(self, identity, exceptions):
+    def activate_cautious(self, identity, exceptions, reviewer=None):
         if self.running:
             raise RuntimeError("Stop the current task before changing modes.")
         if self.cautious:
             raise RuntimeError("This assessment is already active. Start a new assessment to change its identity.")
+        if reviewer and reviewer != consent(self.settings, self.state):
+            raise ValueError("Sentinel or SCOPE.MD changed during setup. Review the selection again.")
         self.set_sandbox_open(False)
         session = self.ensure_session()
-        self._journal = activate(session, self.scrubber, identity, exceptions)
+        self._journal = activate(session, self.scrubber, identity, exceptions, reviewer)
         self.state.journal_enabled = True
         return session
 
@@ -187,6 +191,13 @@ class Engine:
             "your model identity.\n"
         )
         mode = INSTRUCTIONS if self.cautious else ""
+        if self.cautious and session.metadata.get("sentinel_review", {}).get("enabled"):
+            mode += (
+                "\nThe operator has enabled sentinel review of each summary and exact action against SCOPE.MD. "
+                "A denial is NOT execution. Use its explanation to propose a different in-scope action, "
+                "or ask the operator for clarification. Never evade a denial. Human-only approvals, "
+                "including network uses, verification and interactive input, still require the operator.\n"
+            )
         return base.rstrip() + "\n\n" + access + "\n" + task_scope + identity + tool_guidance + final_reply + mode
 
     def new_task(self, task_id=None):
@@ -456,6 +467,7 @@ class Engine:
                 if self.state.sandbox_open or not self.state.journal_enabled:
                     raise RuntimeError("Cautious mode requires locked workspace isolation and an active journal.")
                 load_identity(self.session).check_window()
+                restore_consent(self)
                 self.assessment_network()  # Corrupt/missing policy must fail before inference/execution.
             if not self.state.sandbox_open:
                 self.validate_workspace()
@@ -542,7 +554,7 @@ class Engine:
                 if observer:
                     observer.observe(event)
 
-            if self.state.sentinel_enabled:
+            if self.state.sentinel_enabled and not (self.cautious and self.session.metadata.get("sentinel_review", {}).get("enabled")):
                 observer = SentinelObserver(self, prompt, saved_event)
                 observer.start()
             try:
@@ -572,6 +584,9 @@ class Engine:
                 self.journal_note("blocked before execution", self.scrubber.text(str(exc)), on_event)
             raise
         finally:
+            if self._sentinel_reviewer:
+                await self._sentinel_reviewer.close()
+                self._sentinel_reviewer = None
             if self.review_gate:
                 self.review_gate.close()
                 self.review_gate = None
@@ -632,9 +647,15 @@ class Engine:
                 record=lambda row: journal.add(
                     "action " + row["kind"], row["action"]["summary"],
                     evidence={"action_id": row["action"]["id"], "sha256": row["action"]["sha256"],
-                              "file": "cautious-actions.jsonl"}, pending=False,
+                              "file": "cautious-actions.jsonl", "actor": row.get("actor"),
+                              "reason": row.get("reason"), "verdict": row.get("verdict"),
+                              "scope_sha256": row.get("scope_sha256")}, pending=False,
                 ),
             )
+            if self.session.metadata.get("sentinel_review", {}).get("enabled"):
+                reviewer = SentinelReviewer(self, self.review_gate, prompt, on_event)
+                self._sentinel_reviewer = reviewer
+                self.review_gate.notify = lambda event: loop.call_soon_threadsafe(reviewer.dispatch, event)
         connection = api_connection(self.settings) if selected not in {"local", "pi"} else nullcontext(url)
         with connection as url, CaptureProxy(
             url,
@@ -911,6 +932,8 @@ class Engine:
         return path
 
     async def cancel(self):
+        if self._sentinel_reviewer:
+            self._sentinel_reviewer.cancel()
         if self.review_gate:
             self.review_gate.close()
         if self._cautious_runtime:
@@ -921,6 +944,8 @@ class Engine:
         return await stop_process_tree(self.process)
 
     def close(self):
+        if self._sentinel_reviewer:
+            self._sentinel_reviewer.cancel()
         if self.review_gate:
             self.review_gate.close()
         if self._cautious_runtime:

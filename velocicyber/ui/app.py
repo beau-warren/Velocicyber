@@ -31,10 +31,11 @@ from velocicyber.providers.pricing import memory_price_options
 from velocicyber.sentinel.data import SentinelStore
 from velocicyber.sentinel.observer import load_scope
 from velocicyber.sentinel.profiles import SENTINEL_MODELS, local_sentinel_active, sentinel_profile
+from velocicyber.sentinel.reviewer import consent
 from velocicyber.sentinel.runtime import SentinelRuntime
 from velocicyber.sentinel.scope import read_scope
 from velocicyber.state import GPUStatus, State
-from velocicyber.ui.cautious import ActionReview, AssessmentSetup, VerificationForm
+from velocicyber.ui.cautious import ActionReview, AssessmentSetup, VerificationForm, visible
 from velocicyber.ui.commands import COMMANDS, CONTROLS, command_name
 from velocicyber.ui.dashboard import dashboard_text
 from velocicyber.ui.presentation import (
@@ -489,7 +490,8 @@ class VelocicyberApp(App):
         stage = self.state.sentinel_stage
         sentinel = "Sentinel " + (
             "off" if not self.state.sentinel_enabled and not self.sentinel_busy else
-            {"REVIEWING": "working", "OBSERVING": "waiting", "READY": "idle",
+            {"REVIEWING": "Reviewing...", "APPROVED": "Approved", "DENIED": "Denied",
+             "NEEDS YOUR REVIEW": "needs your review", "OBSERVING": "waiting", "READY": "idle",
              "STOPPED TASK": "stopped", "ERROR": "error"}.get(stage, stage.lower())
         )
         activity = self.query_one("#activity", Static)
@@ -789,7 +791,7 @@ class VelocicyberApp(App):
             if self.engine.cautious:
                 self.mode_selected("details")
             else:
-                self.push_screen(AssessmentSetup(), self.mode_confirmed)
+                self.open_assessment_setup()
         elif choice == "normal":
             if self.engine.cautious:
                 self.push_screen(Menu("Leave this assessment and start a normal session?\n"
@@ -828,14 +830,22 @@ class VelocicyberApp(App):
             except (OSError, ValueError, RuntimeError) as error:
                 self.say(str(error))
 
+    def open_assessment_setup(self):
+        try:
+            reviewer = consent(self.settings, self.state)
+        except (OSError, ValueError):
+            reviewer = None
+        self.push_screen(AssessmentSetup(reviewer), self.mode_confirmed)
+
     def mode_confirmed(self, result):
         if result is None or self.busy or self.mode_busy:
             return
         try:
-            identity, exceptions = result
+            identity, exceptions = result[:2]
+            reviewer = result[2] if len(result) > 2 else None
             if self.engine.cautious:
                 self.engine.leave_cautious()
-            self.engine.activate_cautious(identity, exceptions)
+            self.engine.activate_cautious(identity, exceptions, reviewer)
             self.clear_prompt_queue("starting an assessment")
             self.show_conversation()
             self.refresh_mode_frame()
@@ -861,7 +871,7 @@ class VelocicyberApp(App):
         if choice is None or self.busy or self.mode_busy:
             return
         if choice == "cautious":
-            self.push_screen(AssessmentSetup(), self.mode_confirmed)
+            self.open_assessment_setup()
         elif choice == "normal":
             self.leave_mode_confirmed(True)
 
@@ -1316,7 +1326,7 @@ class VelocicyberApp(App):
             return
         if enabled == "models":
             self.push_screen(Menu("Sentinel model", [
-                (key, profile.label + " — Raspberry Pi")
+                (key, profile.label + (" — Raspberry Pi" if profile.local else " — Adverserial.ai API"))
                 for key, profile in SENTINEL_MODELS.items()
             ], id="sentinel-models"), self.select_sentinel_model)
             return
@@ -1370,6 +1380,13 @@ class VelocicyberApp(App):
                  (True, "Yes — stop Pi coding and start Sentinel")],
                 id="sentinel-swap", details=details),
                 lambda approved: self.confirm_sentinel_swap(model, plan) if approved else None)
+            return
+        if enabled and not SENTINEL_MODELS[model].local:
+            self.push_screen(Menu("Enable CyberSeek Sentinel?", [(False, "Cancel"), (True, "Enable CyberSeek")],
+                id="sentinel-api-consent", details="SCOPE.MD, task context and executable code will be sent through "
+                "the existing confidential Adverserial.ai connection. API usage is billed by the provider. "
+                "Cautious-mode recommendations require your final approval."),
+                lambda approved: self.begin_sentinel_operation(True, model) if approved and self.sentinel_change_idle() else None)
             return
         self.begin_sentinel_operation(enabled, model)
 
@@ -1954,6 +1971,20 @@ class VelocicyberApp(App):
 
     def engine_event(self, event):
         kind = event.get("type")
+        if kind == "cautious.sentinel.reviewing":
+            self.activity = "Sentinel Reviewing..."
+            action = event["action"]
+            import json
+            self.say("Sentinel Reviewing... (" + event["model"] + ")\n" + action["summary"]
+                     + "\n" + json.dumps(action["call"], indent=2), kind="output")
+            self.update_activity()
+            return
+        if kind == "cautious.sentinel.verdict":
+            self.activity = "Sentinel " + event["status"]
+            self.say("Sentinel " + event["status"] + " (" + event["model"] + "): " + visible(event["reason"]),
+                     kind="sentinel_stop" if event["status"] == "Denied" else "output")
+            self.update_activity()
+            return
         if kind == "cautious.action.result":
             self.say("Action result (" + event["tool"] + "):\n" + event["output"], kind="output")
             return

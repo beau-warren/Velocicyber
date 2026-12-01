@@ -46,6 +46,7 @@ class State:
     sentinel_ready: bool = False
     sentinel_stage: str = "OFF"
     sentinel_model: str = "qwen"
+    sentinel_url: str = ""
 
     def persist(self, path: Path):
         # Persist only resource identity. Preferences use the user-approved defaults.

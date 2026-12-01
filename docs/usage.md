@@ -17,7 +17,7 @@
 - `/journal`: ON/OFF for the activity journal; CLEAR resets it after confirmation.
 - `/Modes`: choose [Cautious & Professional](modes.md) for per-action approval, required assessment identity, a locked sandbox, verified HTTP requests and named network exceptions.
 - `/sandbox`: choose an isolated workspace or access using your Linux account permissions.
-- `/sentinel`: configure the optional local observer; use `/SCOPE — Edit scope restrictions` to edit `SCOPE/SCOPE.MD`.
+- `/sentinel`: choose Qwen, Granite or CyberSeek as the optional sentinel; use `/SCOPE — Edit scope restrictions` to edit `SCOPE/SCOPE.MD`.
 - `/data-collection`: enable collection, control compacted-session eligibility, or manually upload.
 - `/upload-perms`: approve uploads; collection and upload permission start **OFF**.
 - `/queue`: view, pause, resume, or clear queued prompts. Enter queues a prompt while the model is busy; Ctrl+X interrupts and pauses the queue.
@@ -97,7 +97,7 @@ Data destinations belong to the person installing the harness. Main-agent data u
 
 The shared collection/upload controls govern both pipelines. Raw local records may contain confidential task content. Derived data is scrubbed and deduplicated before append-style publication, but automated scrubbing is not a guarantee: review your data and authorization before enabling uploads. Local published records are cleaned up only after a confirmed remote commit and a durable receipt; unconfirmed/pending records are retained. Conversation history for `/resume` is stored separately.
 
-When a Pi coding model is loaded, `/sentinel` ON or selecting a sentinel offers
+When a Pi coding model is loaded, enabling a **local** sentinel offers
 a confirmation to unload it and start the observer. Scope validation happens
 before unloading. The confirmation names the coding provider used next: an
 already selected API/GPU provider is kept; Pi coding switches to a ready GPU
@@ -110,4 +110,15 @@ Save button; Esc/Cancel discards edits. Saved rules apply to the next task.
 The editor preserves outside changes instead of overwriting them; reopen if
 another editor changed the file. Personal scope stays outside Git.
 
-The sentinel asynchronously reviews executable actions against `SCOPE/SCOPE.MD` and can stop the current task. It is a **reactive monitor**, not a sandbox or a guaranteed pre-execution approval barrier. Actions can finish before a verdict arrives. Scope files must be written for the actual authorized environment. Sentinel predictions are observations, not verified training labels; review and correct them before fine-tuning.
+CyberSeek Sentinel uses the existing confidential API connection and can run alongside
+Pi coding. Its enable prompt explains API usage charges and sharing of scope, task
+context and executable code. No local sentinel model is loaded for this option.
+
+In normal mode, the sentinel is a **reactive monitor**: actions can finish before
+its verdict. In [Cautious & Professional](modes.md), opt into review during setup
+to hold actions until review. CyberSeek recommendations require human confirmation;
+local models can approve clear in-scope actions. Review failures/ambiguity require
+a person; network uses and interactive input always do. Neither mode guarantees
+scope judgment is correct. Sentinel records use the same collection/upload controls
+and separate dataset; predictions are not verified labels. Review and correct them
+before fine-tuning.

@@ -68,8 +68,10 @@ availability errors.
   Loopback requests ignore environment proxies, redirects are not followed,
   and credentials embedded in endpoint URLs are rejected. HTTPS certificate
   verification and Adverserial confidential-client checks remain enabled.
-- **Scope monitoring:** the optional sentinel reviews executable actions against
-  `SCOPE/SCOPE.MD` asynchronously and can interrupt the current task.
+- **Scope monitoring/review:** normal sentinel observation is asynchronous.
+  Cautious mode can instead hold each action for the selected sentinel to review
+  its full code/summary against a consented scope. CyberSeek recommendations require
+  human confirmation; local model approvals require a complete reason and scope quotes.
 - **Repository checks:** GitHub CI runs on disposable hosted ARM64 runners with
   read-only repository access and a commit-pinned checkout action. Pull requests
   receive no provider credentials; native engine and sandbox tests must pass
@@ -108,9 +110,10 @@ availability errors.
 - **Open mode grants account-level access.** Executed commands receive the user's
   Linux permissions. Normal mode does not require human approval before every
   command. Inference location does not prevent harmful local actions.
-- **The sentinel cannot guarantee prevention.** Reviews can be incorrect, delayed
-  or unavailable. Actions may finish before a verdict, and stopping a task does
-  not undo completed changes. `SCOPE.MD` does not itself create an enforced
+- **The sentinel cannot guarantee correct judgment.** Reviews can be incorrect, delayed
+  or unavailable. Normal-mode actions may finish before a verdict. Optional Cautious
+  review holds each proposed action; uncertainty/errors require human review. Approval
+  is a model prediction, not proof of safety. Stopping a task does not undo changes. `SCOPE.MD` does not itself create an enforced
   filesystem or network allowlist.
 - **Tool output can disclose sensitive information.** Readable data can enter
   model context and conversation logs; remote inference receives the context
@@ -134,6 +137,10 @@ and review.
 <a name="data"></a>
 
 ## ![Data](assets/docs/headings/h2-data.svg)
+
+CyberSeek Sentinel sends the selected scope, task context and proposed code to
+Adverserial through the existing confidential client, independently of where the
+coding model runs. Enabling it requires confirmation and incurs API usage.
 
 Raw task logs can contain code, prompts, tool outputs, scopes, personal paths or secrets. Sanitization of derived records cannot prove confidentiality. Enable collection/uploads only for material you are permitted to store and train on. Existing Hugging Face datasets keep their current visibility; setup does not make an existing public dataset private. Confirm visibility in your account.
 
