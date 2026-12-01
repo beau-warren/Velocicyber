@@ -5,7 +5,7 @@
 Use `/sentinel` → `/SCOPE — Edit scope restrictions` to create or edit
 `SCOPE/SCOPE.MD` inside the harness. **Save / Ctrl+S** saves; **Cancel / Esc**
 discards edits. Editing is available between tasks and model operations; saved
-rules apply to the next normal task. Cautious assessments require a new
+rules apply to the next normal task. **Cautious & Professional Mode** assessments require a new
 assessment after scope changes, so consent matches the exact policy. Saving does not turn Sentinel ON.
 
 Alternatively, from the repository root:
@@ -31,7 +31,7 @@ CyberSeek can run alongside Pi coding; enabling it asks consent to send scope,
 task context and code through the API.
 
 Normal-mode observation reviews executable actions asynchronously.
-[Cautious & Professional](../docs/modes.md) automatically uses CyberSeek to review
+[**Cautious & Professional Mode**](../docs/modes.md) automatically uses CyberSeek to review
 summary/code and recommend next steps before your execution approval. Other sentinel
 models are unavailable in this mode; failed reviews block execution. It cannot guarantee prevention
 or undo actions that have already executed. See [the user guide](../docs/usage.md#data-and-sentinel)

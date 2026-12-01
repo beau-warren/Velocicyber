@@ -1,8 +1,10 @@
 <a name="cautious--professional"></a>
 
-# ![Cautious & Professional](../assets/docs/headings/h1-cautious--professional.svg)
+<a name="cautious--professional-mode"></a>
 
-Choose **`/Modes` → `/Cautious & Professional`** for an assessment that needs
+# ![Cautious & Professional Mode](../assets/docs/headings/h1-cautious--professional-mode.svg)
+
+Choose **Cautious & Professional Mode** from `/Modes` for an assessment that needs
 operator review before execution and a persistent activity record. Normal mode
 keeps the existing workflow.
 
@@ -40,8 +42,8 @@ confirming. Both encode all six identity fields, preserve the company identity,
 and remain fixed for that assessment. Confirmation resets the current journal,
 turns recording ON, and locks the filesystem and network sandbox. Original
 conversation logs remain. An external Open-mode workspace returns to the default
-workspace. Blue, pink and green borders show **CAUTIOUS & PROFESSIONAL** and the
-assessment reference.
+workspace. Blue, pink and green borders identify **Cautious & Professional Mode** and show
+the assessment reference.
 
 <a name="optional-sentinel-reviewer"></a>
 
@@ -49,7 +51,7 @@ assessment reference.
 
 ## ![Required CyberSeek reviewer](../assets/docs/headings/h2-required-cyberseek-reviewer.svg)
 
-Cautious & Professional automatically assigns and starts **CyberSeek** when you
+**Cautious & Professional Mode** automatically assigns and starts **CyberSeek** when you
 confirm the mode. There is no YES/NO reviewer toggle. Supply a valid
 `SCOPE/SCOPE.MD`, your Adverserial API key and the confidential API client first.
 The setup confirmation discloses API usage charges and sharing of scope, task
@@ -191,9 +193,9 @@ There is no general “open networking” switch within this mode.
 
 ## ![Records and recovery](../assets/docs/headings/h2-records-and-recovery.svg)
 
-`/resume` labels assessment sessions **CAUTIOUS & PROFESSIONAL · SEC-YYYYMMDD**,
-including assessments saved before the first model turn. It restores the fixed
-identity, verified target records, named exception catalog and locked sandbox.
+`/resume` identifies **Cautious & Professional Mode** sessions by the mode name and
+assessment reference (`SEC-YYYYMMDD`), including assessments saved before the first
+model turn. It restores the fixed identity, verified target records, named exception catalog and locked sandbox.
 Every new action still requires fresh human approval after CyberSeek review. If initial setup itself is interrupted,
 that entry is marked SETUP INCOMPLETE and cannot execute; start a new assessment.
 After an interruption, inspect
