@@ -173,8 +173,9 @@ results as they happen, with a short model summary after completed turns.
 `/journal` starts OFF; ON uses extra tokens. CLEAR resets only the current journal,
 keeps its ON/OFF setting, and preserves conversation history and original logs.
 **Cautious & Professional Mode** requires a journal, resets it on confirmed activation,
-and keeps OFF/CLEAR locked until you leave that assessment. Its identity and mode
-are restored through `/resume`; see the [assessment workflow](docs/modes.md).
+and keeps OFF/CLEAR locked until you leave that assessment. The journal includes
+its approved scope text and SHA-256 checksum. Its identity and mode are restored
+through `/resume`; see the [assessment workflow](docs/modes.md).
 
 Enter queues a prompt while the agent is busy. **Ctrl+X** stops the current task
 and pauses the queue. Use `/quit` for normal shutdown; after a crash or power

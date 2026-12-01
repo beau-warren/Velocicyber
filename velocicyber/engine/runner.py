@@ -251,6 +251,7 @@ class Engine:
         session = self.ensure_session()
         if self._journal is None or self._journal.session is not session:
             self._journal = Journal(session, self.scrubber)
+        self._journal.include_assessment_scope()
         return self._journal
 
     def set_journal(self, enabled):

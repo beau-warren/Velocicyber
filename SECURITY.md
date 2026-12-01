@@ -152,11 +152,14 @@ confirmation, not original conversation logs or exported copies. Journals are
 host-written outside the closed agent workspace, but are not tamper-proof against
 processes with the user's permissions. See [journal controls](docs/usage.md#activity-journals).
 
-**Cautious & Professional Mode** retains exact assessment contact details and identity headers
-in private session/journal files, along with approval decisions and network evidence.
-These are excluded from automatic dataset uploads and journal-summary requests;
-ordinary tool output can still disclose the same information to the coding model
-or enabled collection. Its journal cannot be disabled or cleared while active.
+**Cautious & Professional Mode** retains exact assessment contact details, identity headers,
+and approved scope in private session/journal files, along with approval decisions
+and network evidence. The scope section is complete; protect exported journals as
+confidential assessment records.
+These session/journal files are excluded from automatic dataset uploads and
+journal-summary requests. Separate sentinel-review records can still include
+scope under the shared collection/upload permissions; ordinary tool output can
+also disclose assessment information to the coding model or enabled collection. Its journal cannot be disabled or cleared while active.
 A verified echo/log proves receipt only to the assurance of that source; an operator
 log is explicitly labeled as supplied by the operator. Neither evidence nor an
 approval proves legal authorization or the safety of all effects in an approved script.

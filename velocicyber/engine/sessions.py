@@ -29,9 +29,9 @@ def private_write(path, text):
         temporary.unlink(missing_ok=True)
 
 
-def private_read(path):
+def private_read(path, *, newline=None):
     fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
-    with os.fdopen(fd) as stream:
+    with os.fdopen(fd, newline=newline) as stream:
         if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
             raise ValueError("Conversation control files must be regular files.")
         return stream.read()

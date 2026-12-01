@@ -210,10 +210,19 @@ Records remain separate from dataset uploads and cleanup. They are not tamper-pr
 against the host account or root. Keep an independently protected copy for official
 reporting, and apply your organization's retention policy.
 
-Journal summaries still use the selected coding model. Assessment metadata and
-network evidence are not included in those summary requests. Tool outputs may
-independently contain sensitive target/identity data and can enter normal model
-context or collected training records when collection is enabled.
+`JOURNAL.MD` includes the full approved scope from `assessment-scope.md`, with
+its SHA-256 checksum and the time it was added to the journal. This section is
+recorded once per scope snapshot; older assessments receive it on their next
+successful resume without clearing prior entries. It uses the saved approval
+snapshot, so later edits to the shared scope do not rewrite the record. Control
+characters are displayed as escapes; the checksum covers the original snapshot.
+
+Journal summaries still use the selected coding model. Assessment metadata,
+scope snapshots and network evidence are not included in those summary requests.
+The separate sentinel-review dataset can still include scope under the existing
+collection/upload permissions. Tool outputs may independently contain sensitive
+target/identity data and enter normal model context or collected training records
+when collection is enabled.
 
 The UTC window is enforced before actions and requests. Start a new assessment
 with an authorized window when it expires. Normal shutdown stops the task and

@@ -106,7 +106,7 @@ def load_policy_scope(session, root):
     policy = session.metadata.get("sentinel_review") or {}
     if not current_policy(policy):
         raise ValueError("This assessment requires the current CyberSeek review policy. Resume it through /resume to confirm the update.")
-    scope = private_read(session.folder / "assessment-scope.md")
+    scope = private_read(session.folder / "assessment-scope.md", newline="")
     checksum = hashlib.sha256(scope.encode()).hexdigest()
     if checksum != policy.get("scope_sha256") or load_scope(root)[1] != checksum:
         raise ValueError("SCOPE.MD changed since reviewer consent. Start a new assessment to approve the new scope.")

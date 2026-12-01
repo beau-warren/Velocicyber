@@ -60,6 +60,9 @@ The menu shows the file location:
 `journal-events.jsonl` is the authoritative journal record; Markdown is rebuilt
 from it when the journal reopens. Both files are private and excluded from Git.
 Copy the Markdown and relevant original evidence when preparing a report.
+In **Cautious & Professional Mode**, the journal also includes the full approved
+scope snapshot and its SHA-256 checksum. Recording this section uses no extra
+model tokens and does not add it to journal-summary requests or dataset uploads.
 
 Entries include UTC timestamps, model/workspace/scope-version context, proposed
 tools, observed command/file results, interruptions, compaction and sentinel
