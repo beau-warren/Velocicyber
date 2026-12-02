@@ -290,12 +290,18 @@ def test_fragmented_tool_arguments_roundtrip():
         {
             "choices": [
                 {
-                    "delta": {"tool_calls": [{"index": 0, "function": {"arguments": '"pwd"}'}}]},
+                    "delta": {"tool_calls": [{"index": 0, "function": {"name": None, "arguments": '"pwd"}'}}]},
                     "finish_reason": "tool_calls",
                 }
             ]
         },
     ]
+    # Providers may emit null optional fields at any point in a streamed call.
+    packets.insert(0, {"choices": [{"delta": {"content": None, "tool_calls": [
+        {"index": 0, "function": {"name": None, "arguments": None}}]}}]})
+    packets.insert(1, {"choices": [{"delta": {"tool_calls": [{"index": 0, "function": None}]}}]})
+    packets.append({"choices": [{"delta": {"tool_calls": [
+        {"index": 0, "function": {"name": None, "arguments": None}}]}}]})
     body = b"".join(b"data: " + json.dumps(p).encode() + b"\n\n" for p in packets)
     reply = parse_reply(body, "text/event-stream")
     assert reply["tool_calls"] == [
@@ -641,3 +647,11 @@ def test_api_output_budget(settings, alias, key):
         settings.options[key] = value
         with pytest.raises(ValueError, match="1 to 65536"):
             settings.api_output_limit()
+
+
+@pytest.mark.parametrize("function", [[], "exec_command", {"name": 0}, {"arguments": {"cmd": "pwd"}}])
+def test_stream_tool_fragments_reject_non_text_values(function):
+    body = b"data: " + json.dumps({"choices": [{"delta": {"tool_calls": [
+        {"index": 0, "function": function}]}, "finish_reason": "tool_calls"}]}).encode() + b"\n\n"
+    with pytest.raises(ValueError, match="Streamed tool"):
+        parse_reply(body, "text/event-stream")

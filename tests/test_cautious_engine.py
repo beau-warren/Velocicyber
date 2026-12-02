@@ -323,9 +323,10 @@ def test_setup_storage_failure_never_reopens_normal_execution(settings, identity
     engine.close()
 
 
+@pytest.mark.parametrize("provider_stream", [False, True])
 @pytest.mark.parametrize("approved", [True, False])
 async def test_api_model_change_still_requires_visible_human_approval_for_file_creation(
-    settings, native_engine, identity, monkeypatch, cautious_ready, approved
+    settings, native_engine, identity, monkeypatch, cautious_ready, approved, provider_stream
 ):
     from textual.widgets import TextArea
 
@@ -351,9 +352,29 @@ async def test_api_model_change_still_requires_visible_human_approval_for_file_c
             packet = {"choices": [{"message": reply, "finish_reason": "tool_calls" if len(requests) == 1 else "stop"}],
                       "usage": {"prompt_tokens": 100, "completion_tokens": 60, "total_tokens": 160}}
             self.send_response(200)
-            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Type", "text/event-stream" if provider_stream else "application/json")
             self.end_headers()
-            self.wfile.write(json.dumps(packet).encode())
+            if provider_stream:
+                if len(requests) == 1:
+                    function = reply["tool_calls"][0]["function"]
+                    deltas = [
+                        {"role": "assistant", "content": None},
+                        {"content": summary},
+                        {"tool_calls": [{"index": 0, "id": "file-fixture", "function": {
+                            "name": function["name"], "arguments": None}}]},
+                        {"tool_calls": [{"index": 0, "function": None}]},
+                        {"tool_calls": [{"index": 0, "function": {
+                            "name": None, "arguments": function["arguments"]}}]},
+                    ]
+                else:
+                    deltas = [reply]
+                for delta in deltas:
+                    self.wfile.write(b"data: " + json.dumps({"choices": [{"index": 0, "delta": delta}]}).encode() + b"\n\n")
+                final = {"choices": [{"index": 0, "delta": {}, "finish_reason": packet["choices"][0]["finish_reason"]}],
+                         "usage": packet["usage"]}
+                self.wfile.write(b"data: " + json.dumps(final).encode() + b"\n\ndata: [DONE]\n\n")
+            else:
+                self.wfile.write(json.dumps(packet).encode())
 
     async def summarize(*_):
         return "Offline fixture journal."
