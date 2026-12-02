@@ -6,7 +6,9 @@ Use `/sentinel` → `/SCOPE — Edit scope restrictions` to create or edit
 `SCOPE/SCOPE.MD` inside the harness. **Save / Ctrl+S** saves; **Cancel / Esc**
 discards edits. Editing is available between tasks and model operations; saved
 rules apply to the next normal task. **Cautious & Professional Mode** assessments require a new
-assessment after scope changes, so consent matches the exact policy. Saving does not turn Sentinel ON.
+assessment after scope changes, so consent matches the exact policy. Mode setup
+shows the full scope at the start and again before confirmation. Saving does not
+turn Sentinel ON.
 
 Alternatively, from the repository root:
 

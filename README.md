@@ -149,8 +149,10 @@ Revisit skipped setup with `/setup` (or `./velocicyber.sh setup` in a terminal).
 ## ![Using the harness](assets/docs/headings/h2-using-the-harness.svg)
 
 Type `/` and a command name to filter the menu. Submenus use the same filtering
-style. Activating a model from the home screen starts a new conversation; use
-`/resume` to reopen saved history. The dashboard identifies the active model.
+style. In Normal mode, activating a model from the home screen starts a new
+conversation; use `/resume` to reopen saved history. Switching models in
+**Cautious & Professional Mode** retains the assessment and its approval requirements.
+The dashboard identifies the active model.
 `/local` remains a shortcut for `/local & cloud models`.
 
 | Command | Purpose |
@@ -174,8 +176,9 @@ results as they happen, with a short model summary after completed turns.
 keeps its ON/OFF setting, and preserves conversation history and original logs.
 **Cautious & Professional Mode** requires a journal, resets it on confirmed activation,
 and keeps OFF/CLEAR locked until you leave that assessment. The journal includes
-its approved scope text and SHA-256 checksum. Its identity and mode are restored
-through `/resume`; see the [assessment workflow](docs/modes.md).
+its approved scope text and SHA-256 checksum; setup displays the full scope before
+confirmation. Its identity and mode are restored through `/resume`; see the
+[assessment workflow](docs/modes.md).
 
 Enter queues a prompt while the agent is busy. **Ctrl+X** stops the current task
 and pauses the queue. Use `/quit` for normal shutdown; after a crash or power

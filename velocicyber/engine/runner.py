@@ -107,7 +107,7 @@ class Engine:
             raise RuntimeError("Stop the current task before changing modes.")
         if self.cautious:
             self.journal().add("assessment left", "Operator left Cautious & Professional mode.", pending=False)
-        self.new_task()
+        self.new_task(leave_assessment=True)
 
     @property
     def sandbox_mode(self):
@@ -202,9 +202,21 @@ class Engine:
             )
         return base.rstrip() + "\n\n" + access + "\n" + task_scope + identity + tool_guidance + final_reply + mode
 
-    def new_task(self, task_id=None):
+    def model_changed(self):
+        """Model selection must never silently leave an authorized assessment."""
+        if self.running:
+            raise RuntimeError("Stop the current task before changing coding models.")
+        if self.cautious:
+            self.journal().add("coding model selected", self.selected_model,
+                               evidence={"provider": self.state.active_provider}, pending=False)
+        else:
+            self.new_task()
+
+    def new_task(self, task_id=None, *, leave_assessment=False):
         if self.running:
             raise RuntimeError("Stop the current task before switching conversations.")
+        if self.cautious and not leave_assessment:
+            raise RuntimeError("Leave this assessment explicitly through /Modes or /new before starting a normal session.")
         if self.session:
             self.session.close()
             self.session = None

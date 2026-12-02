@@ -30,15 +30,18 @@ class ScopeEditor(ModalScreen):
         Binding("escape", "dismiss(False)", "Cancel", priority=True),
     ]
 
-    def __init__(self, root, body, *, can_save):
+    def __init__(self, root, body, *, can_save, assessment=False):
         super().__init__(id="scope-editor")
         self.root, self.original, self.can_save = root, body, can_save
+        self.assessment = assessment
         self.text = (body or b"").decode("utf-8")
 
     def compose(self):
         with Vertical():
             yield Label("SCOPE/SCOPE.MD — Edit scope restrictions", markup=False)
-            yield Label("Applies to the next task. Ctrl+S saves · Esc cancels · Tab selects buttons.")
+            yield Label("Start a new assessment after saving changed scope. The current assessment keeps its approved snapshot."
+                        if self.assessment else "Applies to the next normal task.", markup=False)
+            yield Label("Ctrl+S saves · Esc cancels · Tab selects buttons.")
             yield TextArea(self.text, id="scope-text", soft_wrap=True, tab_behavior="focus")
             yield Static(id="scope-size", markup=False)
             yield Static("", id="scope-error", markup=False)

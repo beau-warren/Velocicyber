@@ -4,7 +4,7 @@ from contextlib import contextmanager
 
 import httpx
 import pytest
-from textual.widgets import Static
+from textual.widgets import Static, TextArea
 
 from velocicyber.cautious.identity import AssessmentIdentity
 from velocicyber.cautious.review import ReviewDenied, ReviewGate, ReviewStopped
@@ -14,6 +14,7 @@ from velocicyber.sentinel.api import CyberSeekClient
 from velocicyber.sentinel.reviewer import (
     SentinelReviewer,
     consent,
+    load_policy_scope,
     parse_verdict,
     restore_consent,
     review_messages,
@@ -21,7 +22,7 @@ from velocicyber.sentinel.reviewer import (
 from velocicyber.sentinel.runtime import SentinelRuntime
 from velocicyber.state import State
 from velocicyber.ui.app import VelocicyberApp
-from velocicyber.ui.cautious import AssessmentSetup
+from velocicyber.ui.cautious import AssessmentSetup, ModeLoading
 
 SCOPE = "Only read files inside the workspace. Never delete files or use the network."
 
@@ -282,6 +283,8 @@ async def test_setup_requires_scope_and_has_no_reviewer_toggle(settings):
         app.push_screen(form)
         await pilot.pause()
         assert not list(form.query("#assessment-sentinel"))
+        assert form.query_one("#assessment-scope", TextArea).text == "No valid scope configured."
+        assert form.query_one("#assessment-scope", TextArea).read_only
         await pilot.click("#assessment-confirm")
         assert form.identity is None
         assert "valid SCOPE" in str(form.query_one("#assessment-error").render())
@@ -457,9 +460,17 @@ async def test_sentinel_failure_to_record_verdict_never_approves(settings, monke
     engine.close()
 
 
-async def test_mode_setup_starts_cyberseek_without_toggle_and_shows_recommendations(settings):
+async def test_mode_setup_starts_cyberseek_without_toggle_and_shows_recommendations(settings, monkeypatch):
     app = VelocicyberApp(settings, demo=True)
     assert not app.state.sentinel_enabled
+    ready = asyncio.Event()
+    start = app.start_required_reviewer
+
+    async def delayed_start():
+        await ready.wait()
+        await start()
+
+    monkeypatch.setattr(app, "start_required_reviewer", delayed_start)
     folder = settings.root / "SCOPE"
     folder.mkdir()
     (folder / "SCOPE.MD").write_text(SCOPE)
@@ -475,10 +486,20 @@ async def test_mode_setup_starts_cyberseek_without_toggle_and_shows_recommendati
         for key, value in values.items():
             form.query_one("#assessment-" + key, Input).value = value
         assert not list(form.query("#assessment-sentinel"))
+        assert form.query_one("#assessment-scope", TextArea).text == SCOPE
+        assert form.query_one("#assessment-scope", TextArea).read_only
         await pilot.click("#assessment-confirm")
         await pilot.pause(0.3)
+        assert SCOPE in form.query_one("#assessment-preview", TextArea).text
         await pilot.click("#assessment-confirm")
         await pilot.pause()
+        assert isinstance(app.screen, ModeLoading) and app.mode_busy
+        assert not app.engine.cautious
+        ready.set()
+        await app.workers.wait_for_complete()
+        await pilot.pause()
+        assert app.mode_loading is None and not isinstance(app.screen, ModeLoading)
+        assert app.focused.id == "prompt"
         assert app.engine.session.metadata["sentinel_review"]["model"] == "cyberseek"
         assert app.state.sentinel_enabled and app.state.sentinel_model == "cyberseek"
         assert app.engine.cautious and not app.state.sandbox_open
@@ -653,6 +674,8 @@ async def test_api_start_failure_does_not_activate_mode_or_reset_journal(setting
         await pilot.pause()
         await app.workers.wait_for_complete()
         assert not app.engine.cautious and not app.mode_busy
+        assert app.mode_loading is None and not isinstance(app.screen, ModeLoading)
+        assert "Fixture confidential service unavailable" in str(app.query_one("#home-notice", Static).render())
         assert (session.folder / "journal-events.jsonl").read_bytes() == original
         app.engine.close()
 
@@ -710,10 +733,11 @@ async def test_cancelled_startup_cannot_activate_later(settings, monkeypatch):
     async with app.run_test(size=(100, 40)) as pilot:
         app.mode_confirmed((identity, [], consent(settings)))
         await asyncio.wait_for(entered.wait(), 2)
-        assert app.mode_busy
-        await app.action_cancel_task()
+        assert app.mode_busy and isinstance(app.screen, ModeLoading)
+        await pilot.press("escape")
         await pilot.pause()
         assert not app.mode_busy and not app.sentinel_busy and not app.engine.cautious
+        assert app.mode_loading is None and not isinstance(app.screen, ModeLoading)
         app.engine.close()
 
 
@@ -728,4 +752,79 @@ async def test_immediate_startup_cancel_releases_menu_lock(settings):
         await app.action_cancel_task()  # Cancel before the startup worker's first turn.
         await pilot.pause()
         assert not app.mode_busy and not app.sentinel_busy and not app.engine.cautious
+        assert app.mode_loading is None and not isinstance(app.screen, ModeLoading)
+        app.engine.close()
+
+
+@pytest.mark.parametrize("selection", ["api-chat", "api-home", "pi", "gpu-menu", "gpu-cached", "gpu-ready"])
+async def test_model_selection_retains_assessment_and_its_journal(settings, cautious_ready, monkeypatch, selection):
+    app = VelocicyberApp(settings, demo=True)
+    cautious_ready(app.engine)
+    identity = setup(app.engine)
+    session = app.engine.session
+    session.save(thread_id="fixture-thread")
+    app.engine.thread_id = "fixture-thread"
+    journal = session.folder / "journal-events.jsonl"
+    before = journal.read_bytes()
+    async with app.run_test(size=(110, 48)) as pilot:
+        app.refresh_mode_frame()
+        if selection != "api-home":
+            app.show_conversation()
+        if selection.startswith("api-"):
+            app.select_api_model("cyberseek")
+        elif selection == "pi":
+            from velocicyber.models.pi_profiles import PI_PROFILES
+            settings.options["PI_LOCAL_MODEL"] = next(iter(PI_PROFILES))
+            app.pi_operation("start")
+            await app.workers.wait_for_complete()
+        elif selection == "gpu-menu":
+            monkeypatch.setattr(app, "gpu_model_ready", lambda *_: True)
+            app.gpu_selected("load")
+        elif selection == "gpu-cached":
+            monkeypatch.setattr(app, "gpu_model_ready", lambda *_: True)
+            app.demo = False
+            try:
+                app.gpu_operation("load")
+                await app.workers.wait_for_complete()
+            finally:
+                app.demo = True
+        else:
+            async def deploy():
+                app.state.active_provider = "local"
+            async def ready():
+                return True
+            monkeypatch.setattr(app.gpu, "deploy", deploy)
+            monkeypatch.setattr(app.gpu, "check_ready", ready)
+            await app.load_model()
+        await pilot.pause()
+        assert app.engine.session is session and app.engine.cautious
+        assert app.engine.thread_id == "fixture-thread"
+        assert app.engine.assessment_network().identity.headers() == identity.headers()
+        assert journal.read_bytes().startswith(before)
+        assert "coding model selected" in journal.read_text()
+        assert not app.state.sandbox_open and app.state.journal_enabled
+        assert app.state.sentinel_enabled and app.state.sentinel_model == "cyberseek"
+        assert app.screen_stack[0].has_class("cautious")
+        with pytest.raises(RuntimeError, match="Leave this assessment explicitly"):
+            app.engine.new_task()
+        assert app.engine.session is session
+        app.engine.close()
+
+
+async def test_scope_editor_explains_new_assessment_after_change(settings, cautious_ready):
+    app = VelocicyberApp(settings, demo=True)
+    cautious_ready(app.engine)
+    setup(app.engine)
+    snapshot = (app.engine.session.folder / "assessment-scope.md").read_bytes()
+    async with app.run_test() as pilot:
+        app.set_sentinel("scope")
+        await pilot.pause()
+        assert app.screen.assessment
+        app.screen.query_one("#scope-text", TextArea).load_text("Only read workspace/docs. No writes.")
+        await pilot.press("ctrl+s")
+        await pilot.pause()
+        assert "Start a new assessment" in str(app.query_one("#home-notice", Static).render())
+        assert (app.engine.session.folder / "assessment-scope.md").read_bytes() == snapshot
+        with pytest.raises(ValueError, match="changed since"):
+            load_policy_scope(app.engine.session, settings.root)
         app.engine.close()

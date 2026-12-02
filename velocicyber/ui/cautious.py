@@ -30,15 +30,17 @@ class AssessmentSetup(ModalScreen):
     AssessmentSetup Input { height: 3; margin: 0; border: tall #ff39c8; background: #000000; }
     AssessmentSetup TextArea { height: 1fr; display: none; background: #000000; color: #e3ffe7; }
     AssessmentSetup #assessment-exceptions { display: block; height: 7; }
+    AssessmentSetup #assessment-scope { display: block; height: 9; border: solid #39ff14; }
     AssessmentSetup #assessment-error { height: auto; color: #ff5555; }
     AssessmentSetup Horizontal { height: 3; }
     AssessmentSetup Button { min-width: 12; margin-right: 1; background: #000000; color: #39ff14; }
     """
     BINDINGS = [Binding("escape", "dismiss(None)", "Cancel", priority=True)]
 
-    def __init__(self, reviewer=None):
+    def __init__(self, reviewer=None, *, scope_path="SCOPE/SCOPE.MD"):
         super().__init__(id="assessment-setup")
         self.reviewer = reviewer
+        self.scope_path = str(scope_path)
         self.identity = None
         self.exceptions = []
 
@@ -47,6 +49,11 @@ class AssessmentSetup(ModalScreen):
             yield Label(LABEL, markup=False)
             yield Label("All six fields are required. Review the stored identity before confirming.", markup=False)
             with VerticalScroll(id="assessment-fields"):
+                yield Label("Scope file: " + self.scope_path, markup=False)
+                yield Label("Review the complete scope below. To change it, cancel and use /sentinel > /SCOPE. "
+                            "Changed scope needs a new assessment.", markup=False)
+                yield TextArea(visible(self.reviewer["scope_text"]) if self.reviewer else "No valid scope configured.",
+                               id="assessment-scope", read_only=True, soft_wrap=True)
                 for key, label in FIELDS:
                     yield Label(label, markup=False)
                     yield Input(id="assessment-" + key)
@@ -66,7 +73,7 @@ class AssessmentSetup(ModalScreen):
                 yield Button("Cancel", id="assessment-cancel")
 
     def on_mount(self):
-        self.query_one("#assessment-company", Input).focus()
+        self.query_one("#assessment-scope", TextArea).focus()
 
     @on(Button.Pressed)
     def pressed(self, event):
@@ -100,6 +107,7 @@ class AssessmentSetup(ModalScreen):
             preview = self.query_one("#assessment-preview", TextArea)
             preview.load_text(self.identity.description() + "\n\nSentinel reviewer: "
                               + "CyberSeek (required; human approves execution) · SCOPE SHA-256 " + self.reviewer["scope_sha256"]
+                              + "\n\nApproved SCOPE.MD contents:\n" + visible(self.reviewer["scope_text"])
                               + "\n\nDeclared exceptions (not approvals):\n"
                               + json.dumps(self.exceptions, indent=2) + (
                 "\n\nConfirming activates the mode, turns the journal ON, and clears this session's "
@@ -114,6 +122,29 @@ class AssessmentSetup(ModalScreen):
             self.query_one("#assessment-confirm", Button).label = "Confirm mode"
             self.query_one("#assessment-edit", Button).disabled = False
             self.query_one("#assessment-cancel", Button).focus()
+
+
+class ModeLoading(ModalScreen):
+    """Cover the previous screen until assessment startup finishes or is cancelled."""
+
+    DEFAULT_CSS = """
+    ModeLoading { align: center middle; background: #000000; }
+    ModeLoading > Vertical { width: 70; max-width: 94%; height: auto; padding: 1 2; }
+    ModeLoading Static { height: auto; text-align: center; }
+    ModeLoading #mode-loading-title { color: #00cfff; text-style: bold; margin-bottom: 1; }
+    ModeLoading #mode-loading-name { color: #ff39c8; margin-bottom: 1; }
+    ModeLoading #mode-loading-detail { color: #e3ffe7; }
+    ModeLoading #mode-loading-cancel { color: #39ff14; margin-top: 1; }
+    """
+    BINDINGS = [Binding("escape", "app.cancel_task", "Cancel startup", priority=True)]
+
+    def compose(self):
+        with Vertical():
+            yield Static("Loading Mode...", id="mode-loading-title", markup=False)
+            yield Static("Cautious & Professional Mode", id="mode-loading-name", markup=False)
+            yield Static("Starting CyberSeek and checking that scope review is ready.",
+                         id="mode-loading-detail", markup=False)
+            yield Static("Esc or Ctrl+X to cancel", id="mode-loading-cancel", markup=False)
 
 
 class ActionReview(ModalScreen):
