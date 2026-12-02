@@ -56,6 +56,9 @@ confirm the mode. There is no YES/NO reviewer toggle. Supply a valid
 `SCOPE/SCOPE.MD`, your Adverserial API key and the confidential API client first.
 The setup confirmation discloses API usage charges and sharing of scope, task
 context and proposed code. The assessment saves the exact scope version.
+**Loading Mode...** replaces the previous screen while CyberSeek starts and its
+checks finish, including on resume. Esc or Ctrl+X cancels startup; if it fails,
+the previous screen returns with the error.
 
 CyberSeek reviews the main model's complete summary and executable, explains its
 verdict with scope quotes, and recommends 1–4 concrete next steps: checks before

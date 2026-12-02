@@ -41,7 +41,13 @@ from velocicyber.sentinel.reviewer import (
 from velocicyber.sentinel.runtime import SentinelRuntime
 from velocicyber.sentinel.scope import read_scope
 from velocicyber.state import GPUStatus, State
-from velocicyber.ui.cautious import ActionReview, AssessmentSetup, VerificationForm, visible
+from velocicyber.ui.cautious import (
+    ActionReview,
+    AssessmentSetup,
+    ModeLoading,
+    VerificationForm,
+    visible,
+)
 from velocicyber.ui.commands import COMMANDS, CONTROLS, command_name
 from velocicyber.ui.dashboard import dashboard_text
 from velocicyber.ui.presentation import (
@@ -119,6 +125,7 @@ class VelocicyberApp(App):
         self.pi_temperature_checked = None
         self.header_width = None
         self.mode_busy = False
+        self.mode_loading = None
         self.verification_policy = None
 
     def compose(self) -> ComposeResult:
@@ -847,7 +854,17 @@ class VelocicyberApp(App):
         if result is None or self.busy or self.mode_busy or not self.sentinel_change_idle():
             return
         self.mode_busy = self.sentinel_busy = True
+        self.show_mode_loading()
         self.start_assessment(result)
+
+    def show_mode_loading(self):
+        self.mode_loading = ModeLoading()
+        self.push_screen(self.mode_loading)
+
+    def close_mode_loading(self):
+        screen, self.mode_loading = self.mode_loading, None
+        if screen is not None and screen in self.screen_stack:
+            screen.dismiss()
 
     async def start_required_reviewer(self):
         self.settings.require_secret("ADVERSARIAL_API")
@@ -903,6 +920,7 @@ class VelocicyberApp(App):
             self.activity = "Ready for a task"
             self.refresh_mode_frame()
             self.animate()
+            self.close_mode_loading()
 
     def prepare_assessment_resume(self):
         try:
@@ -927,6 +945,7 @@ class VelocicyberApp(App):
         if self.busy or self.mode_busy or not self.sentinel_change_idle():
             return
         self.mode_busy = self.sentinel_busy = True
+        self.show_mode_loading()
         self.start_assessment(reviewer, resume=True, session_id=session_id)
 
     def leave_mode_confirmed(self, approved):
@@ -2409,6 +2428,7 @@ class VelocicyberApp(App):
             await asyncio.gather(*(worker.wait() for worker in startups), return_exceptions=True)
             # Cancellation can happen before the coroutine reaches its try/finally.
             self.mode_busy = self.sentinel_busy = False
+            self.close_mode_loading()
         if self.verification_policy:
             self.verification_policy.cancel()
             self.say("Stopping identity verification; ordinary target traffic remains blocked.")
@@ -2461,6 +2481,7 @@ class VelocicyberApp(App):
         workers = [worker for worker in self.workers if worker.group in {"assessment-verification", "assessment-startup"}]
         await asyncio.gather(*(worker.wait() for worker in workers), return_exceptions=True)
         self.mode_busy = self.sentinel_busy = False
+        self.close_mode_loading()
         self.action_quit()
 
     async def on_unmount(self):

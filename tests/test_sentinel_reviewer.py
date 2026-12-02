@@ -21,7 +21,7 @@ from velocicyber.sentinel.reviewer import (
 from velocicyber.sentinel.runtime import SentinelRuntime
 from velocicyber.state import State
 from velocicyber.ui.app import VelocicyberApp
-from velocicyber.ui.cautious import AssessmentSetup
+from velocicyber.ui.cautious import AssessmentSetup, ModeLoading
 
 SCOPE = "Only read files inside the workspace. Never delete files or use the network."
 
@@ -457,9 +457,17 @@ async def test_sentinel_failure_to_record_verdict_never_approves(settings, monke
     engine.close()
 
 
-async def test_mode_setup_starts_cyberseek_without_toggle_and_shows_recommendations(settings):
+async def test_mode_setup_starts_cyberseek_without_toggle_and_shows_recommendations(settings, monkeypatch):
     app = VelocicyberApp(settings, demo=True)
     assert not app.state.sentinel_enabled
+    ready = asyncio.Event()
+    start = app.start_required_reviewer
+
+    async def delayed_start():
+        await ready.wait()
+        await start()
+
+    monkeypatch.setattr(app, "start_required_reviewer", delayed_start)
     folder = settings.root / "SCOPE"
     folder.mkdir()
     (folder / "SCOPE.MD").write_text(SCOPE)
@@ -479,6 +487,13 @@ async def test_mode_setup_starts_cyberseek_without_toggle_and_shows_recommendati
         await pilot.pause(0.3)
         await pilot.click("#assessment-confirm")
         await pilot.pause()
+        assert isinstance(app.screen, ModeLoading) and app.mode_busy
+        assert not app.engine.cautious
+        ready.set()
+        await app.workers.wait_for_complete()
+        await pilot.pause()
+        assert app.mode_loading is None and not isinstance(app.screen, ModeLoading)
+        assert app.focused.id == "prompt"
         assert app.engine.session.metadata["sentinel_review"]["model"] == "cyberseek"
         assert app.state.sentinel_enabled and app.state.sentinel_model == "cyberseek"
         assert app.engine.cautious and not app.state.sandbox_open
@@ -653,6 +668,8 @@ async def test_api_start_failure_does_not_activate_mode_or_reset_journal(setting
         await pilot.pause()
         await app.workers.wait_for_complete()
         assert not app.engine.cautious and not app.mode_busy
+        assert app.mode_loading is None and not isinstance(app.screen, ModeLoading)
+        assert "Fixture confidential service unavailable" in str(app.query_one("#home-notice", Static).render())
         assert (session.folder / "journal-events.jsonl").read_bytes() == original
         app.engine.close()
 
@@ -710,10 +727,11 @@ async def test_cancelled_startup_cannot_activate_later(settings, monkeypatch):
     async with app.run_test(size=(100, 40)) as pilot:
         app.mode_confirmed((identity, [], consent(settings)))
         await asyncio.wait_for(entered.wait(), 2)
-        assert app.mode_busy
-        await app.action_cancel_task()
+        assert app.mode_busy and isinstance(app.screen, ModeLoading)
+        await pilot.press("escape")
         await pilot.pause()
         assert not app.mode_busy and not app.sentinel_busy and not app.engine.cautious
+        assert app.mode_loading is None and not isinstance(app.screen, ModeLoading)
         app.engine.close()
 
 
@@ -728,4 +746,5 @@ async def test_immediate_startup_cancel_releases_menu_lock(settings):
         await app.action_cancel_task()  # Cancel before the startup worker's first turn.
         await pilot.pause()
         assert not app.mode_busy and not app.sentinel_busy and not app.engine.cautious
+        assert app.mode_loading is None and not isinstance(app.screen, ModeLoading)
         app.engine.close()

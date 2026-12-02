@@ -116,6 +116,29 @@ class AssessmentSetup(ModalScreen):
             self.query_one("#assessment-cancel", Button).focus()
 
 
+class ModeLoading(ModalScreen):
+    """Cover the previous screen until assessment startup finishes or is cancelled."""
+
+    DEFAULT_CSS = """
+    ModeLoading { align: center middle; background: #000000; }
+    ModeLoading > Vertical { width: 70; max-width: 94%; height: auto; padding: 1 2; }
+    ModeLoading Static { height: auto; text-align: center; }
+    ModeLoading #mode-loading-title { color: #00cfff; text-style: bold; margin-bottom: 1; }
+    ModeLoading #mode-loading-name { color: #ff39c8; margin-bottom: 1; }
+    ModeLoading #mode-loading-detail { color: #e3ffe7; }
+    ModeLoading #mode-loading-cancel { color: #39ff14; margin-top: 1; }
+    """
+    BINDINGS = [Binding("escape", "app.cancel_task", "Cancel startup", priority=True)]
+
+    def compose(self):
+        with Vertical():
+            yield Static("Loading Mode...", id="mode-loading-title", markup=False)
+            yield Static("Cautious & Professional Mode", id="mode-loading-name", markup=False)
+            yield Static("Starting CyberSeek and checking that scope review is ready.",
+                         id="mode-loading-detail", markup=False)
+            yield Static("Esc or Ctrl+X to cancel", id="mode-loading-cancel", markup=False)
+
+
 class ActionReview(ModalScreen):
     DEFAULT_CSS = """
     ActionReview { align: center middle; background: #000000 85%; }
