@@ -49,7 +49,10 @@ Footer { background: #000000; color: #39ff14; }
 FooterKey > .footer-key--key { background: #000000; color: #ff39c8; }
 
 #mode-frame, #mode-middle, #mode-content { width: 100%; height: 100%; padding: 0; margin: 0; }
-.cautious #mode-frame { border: solid #00cfff 75%; border-title-align: center;
-    border-title-color: #00cfff; border-title-style: bold; border-subtitle-color: #39ff14; }
-.cautious #mode-middle { border: solid #ff39c8 65%; }
-.cautious #mode-content { border: solid #39ff14 55%; }
+/* Half-block edges share a pink backing: three flush bands in two cells.
+   Preblend the original opacity over black so adjacent bands do not tint each other. */
+.cautious #mode-frame { border: outer #009bbf; background: #a52582;
+    border-title-align: center; border-title-color: #00cfff; border-title-style: bold;
+    border-title-background: #000000; border-subtitle-color: #39ff14;
+    border-subtitle-background: #000000; }
+.cautious #mode-middle { border: inner #1f8c0b; background: #000000; }
