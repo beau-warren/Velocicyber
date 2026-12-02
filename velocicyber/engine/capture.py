@@ -530,7 +530,7 @@ class CaptureProxy:
                         "Request failed" + (" with HTTP " + status[1] if status else "")
                         + "; the gateway returned unreadable encrypted error details."
                     )
-                return "Confidential API: " + detail[:700] + " No automatic retry."
+                return "Confidential API: " + detail[:700] + " No automatic inference retry."
             if isinstance(error, dict) and error.get("type") == "invalid_tool_call_history":
                 self.health = "invalid_response"
                 return str(error["message"])

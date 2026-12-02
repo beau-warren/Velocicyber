@@ -115,6 +115,11 @@ does not approve it. Missing explanations, parallel tool calls, unsupported tool
 and sandbox escalation are blocked. A running execution must be polled before
 another action can begin.
 
+Temporary Adverserial billing-connection failures get at most two short retries
+before generation starts. This applies to the coding model and CyberSeek reviewer;
+it never repeats a dispatched generation or approves an executable. Other review
+failures still stop for the operator.
+
 A failure before the first approval does not release the proposed executable.
 Keep the saved assessment; after resolving the reported error, retry the request
 or use `/resume` to continue. Its scope and authorization window still apply.

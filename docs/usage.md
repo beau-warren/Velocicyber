@@ -26,6 +26,14 @@ Switching coding models in **Cautious & Professional Mode** keeps the assessment
 conversation, journal and approval requirements. Leave it explicitly through
 `/Modes → Normal` or `/new` when a normal session is intended.
 
+For Adverserial coding, sentinel and journal requests, a temporary connection failure
+while obtaining billing authorization gets up to **two retries**, after **2 and 5 seconds**.
+These attempts happen before model generation; this recovery never replays
+dispatched inference or commands. Authorization denials, rate limits, certificate
+or attestation failures, and invalid responses still stop. After three failed
+authorization attempts, the request stops with an explanation. An interrupted
+authorization can leave a temporary allowance reservation at the provider.
+
 Closed access shares exactly the selected workspace. Copy required files into it
 before a task, and select the project root with `--workspace` when the agent needs
 its parent files or `AGENTS.md`. The harness root and private storage cannot be
