@@ -22,6 +22,10 @@
 - `/upload-perms`: approve uploads; collection and upload permission start **OFF**.
 - `/queue`: view, pause, resume, or clear queued prompts. Enter queues a prompt while the model is busy; Ctrl+X interrupts and pauses the queue.
 
+Switching coding models in **Cautious & Professional Mode** keeps the assessment,
+conversation, journal and approval requirements. Leave it explicitly through
+`/Modes → Normal` or `/new` when a normal session is intended.
+
 Closed access shares exactly the selected workspace. Copy required files into it
 before a task, and select the project root with `--workspace` when the agent needs
 its parent files or `AGENTS.md`. The harness root and private storage cannot be
@@ -111,6 +115,7 @@ fails to start after unloading, retry it or explicitly turn it OFF before coding
 Edit scope between tasks with `/sentinel` → `/SCOPE`. Save with Ctrl+S or the
 Save button; Esc/Cancel discards edits. Saved rules apply to the next Normal-mode
 task; **Cautious & Professional Mode** assessments require a new assessment to confirm a changed scope.
+Mode setup shows the full scope and its file path before you confirm.
 The editor preserves outside changes instead of overwriting them; reopen if
 another editor changed the file. Personal scope stays outside Git.
 

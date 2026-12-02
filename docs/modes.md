@@ -12,6 +12,11 @@ keeps the existing workflow.
 
 ## ![Start an assessment](../assets/docs/headings/h2-start-an-assessment.svg)
 
+Review the complete `SCOPE/SCOPE.MD` contents shown at the start of setup and again
+on the confirmation screen. The file path is displayed; cancel and use
+`/sentinel → /SCOPE` to edit it before starting. Specify permitted directories or
+targets, allowed operations and restrictions explicitly.
+
 Enter the company name, contact email, assessment reference (`SEC-YYYYMMDD`),
 source IP addresses, duplicate environment name, and UTC start/end window.
 Use `YYYY-MM-DDTHH:MMZ / YYYY-MM-DDTHH:MMZ` for the window. All six fields are
@@ -69,8 +74,10 @@ then an approval recommendation, **Denied**, or a request for your judgment.
 
 Qwen, Granite and other sentinel models cannot replace CyberSeek in this mode;
 Sentinel OFF is also locked. Leave the mode to change these settings. The main
-coding model can still use Pi, Lambda or API inference. Normal mode retains its
-existing sentinel choices and reactive observation.
+coding model can still use Pi, Lambda or API inference. Switching coding models
+preserves the active assessment, conversation, approved scope, identity, journal
+and per-action approval. Use `/Modes → Normal` or `/new` to leave it explicitly.
+Normal mode retains its existing sentinel choices and reactive observation.
 
 CyberSeek recommendations retain human confirmation under
 [Adverserial's published terms, section 6](https://adverserial.ai/terms).

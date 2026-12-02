@@ -848,7 +848,7 @@ class VelocicyberApp(App):
             reviewer = consent(self.settings)
         except (OSError, ValueError):
             reviewer = None
-        self.push_screen(AssessmentSetup(reviewer), self.mode_confirmed)
+        self.push_screen(AssessmentSetup(reviewer, scope_path=self.settings.root / "SCOPE/SCOPE.MD"), self.mode_confirmed)
 
     def mode_confirmed(self, result):
         if result is None or self.busy or self.mode_busy or not self.sentinel_change_idle():
@@ -1273,8 +1273,10 @@ class VelocicyberApp(App):
                 self.pi_install_notified = False
             self.state.private_target = "pi"
             self.state.active_provider = "pi"
-            if not self.conversation:
+            if not self.conversation and not self.engine.cautious:
                 self.command("new")
+            if self.engine.cautious:
+                self.show_conversation()
             self.say(PI_MODEL_NOTICE)
             self.pi_operation("start", allow_download=download_approved)
         elif repo == "gpu-controls":
@@ -1294,14 +1296,14 @@ class VelocicyberApp(App):
                 self.state.private_target = "gpu"
                 self.state.model_ready = False
                 self.state.active_provider = "api"
-                if not self.conversation:
+                if not self.conversation and not self.engine.cautious:
                     self.command("new")
                 context = f" ({self.settings.local_context_window():,} tokens)" if repo == MOG_SEC_REPO else ""
                 self.say("Selected for the next GPU launch: " + repo + context + ". Turn GPUs ON to use it.")
                 self.animate()
             else:
                 self.state.private_target = "gpu"
-                if not self.conversation:
+                if not self.conversation and not self.engine.cautious:
                     self.command("new")
                 if repo == MOG_SEC_REPO:
                     self.gpu_operation("load", repo, mog_context=mog_context)
@@ -1331,7 +1333,7 @@ class VelocicyberApp(App):
                 else:
                     await self.pi.start(self.say, allow_download=allow_download)
                 if self.state.active_provider == "pi" and not self.engine.running:
-                    self.engine.new_task()
+                    self.engine.model_changed()
         except Exception as exc:
             self.say(str(exc))
         finally:
@@ -1348,13 +1350,15 @@ class VelocicyberApp(App):
                 self.state.api_health = "unverified"
             self.settings.api_model = selected
             self.state.active_provider = "api"
-            if not self.conversation:
+            if not self.conversation and not self.engine.cautious:
                 self.command("new")
             else:
-                self.engine.new_task()
-            self.say(
-                f"Selected {self.settings.api_model_name}. A new task will use the API; GPUs are optional."
-            )
+                self.engine.model_changed()
+            if self.engine.cautious:
+                self.show_conversation()
+                self.say(f"Selected {self.settings.api_model_name}. Assessment retained; every action still needs your approval.")
+            else:
+                self.say(f"Selected {self.settings.api_model_name}. A new task will use the API; GPUs are optional.")
             self.animate()
 
     @on(Input.Changed, "#prompt")
@@ -1428,7 +1432,7 @@ class VelocicyberApp(App):
                 return
             try:
                 editor = ScopeEditor(self.settings.root, read_scope(self.settings.root),
-                                     can_save=self.sentinel_change_idle)
+                                     can_save=self.sentinel_change_idle, assessment=self.engine.cautious)
             except (OSError, ValueError) as error:
                 self.say(f"Cannot open scope editor: {error}")
                 return
@@ -1438,7 +1442,8 @@ class VelocicyberApp(App):
 
     def scope_edited(self, saved):
         if saved:
-            self.say("SCOPE.MD saved. Sentinel will use it for the next task.")
+            self.say("SCOPE.MD saved. Start a new assessment through /new to approve the changed scope."
+                     if self.engine.cautious else "SCOPE.MD saved. Sentinel will use it for the next task.")
 
     def select_sentinel_model(self, model):
         if model is not None:
@@ -1719,7 +1724,7 @@ class VelocicyberApp(App):
         if value == "load" and self.gpu_model_ready(self.settings.local_model):
             self.state.active_provider = "local"
             self.state.private_target = "gpu"
-            self.engine.new_task()
+            self.engine.model_changed()
             self.say("Selected the loaded private model.")
             return
         if value == "on":
@@ -1852,7 +1857,7 @@ class VelocicyberApp(App):
                 if await self.gpu.check_ready():
                     if self.state.active_provider == "local":
                         if not self.engine.running:
-                            self.engine.new_task()
+                            self.engine.model_changed()
                         self.say("Private model is ready. Inference now uses the GPU.")
                     else:
                         self.say("GPU model is ready; Raspberry Pi inference remains selected.")
@@ -1884,7 +1889,7 @@ class VelocicyberApp(App):
                 repo = repo or self.settings.local_model
                 if self.gpu_model_ready(repo, mog_context):
                     self.state.active_provider = "local"
-                    self.engine.new_task()
+                    self.engine.model_changed()
                     self.say("Selected the loaded private model.")
                     return
                 if repo == MOG_SEC_REPO and mog_context:
@@ -2067,6 +2072,16 @@ class VelocicyberApp(App):
             return ""
         return text
 
+    def show_action_review(self, event):
+        gate = self.engine.review_gate
+        if (not self.busy or gate is None or gate.closed or gate.pending is None
+                or gate.pending["id"] != event["id"] or gate.pending["decision"] is not None):
+            return  # Replayed, cancelled or superseded proposals cannot reopen approval.
+        self.activity = "Awaiting your approval — " + ("network use" if event.get("network") else "one action")
+        self.update_activity()
+        self.push_screen(ActionReview(event, gate.identity.reference),
+                         lambda approved: self.review_decided(approved, gate, event["id"]))
+
     def engine_event(self, event):
         kind = event.get("type")
         if kind == "cautious.sentinel.reviewing":
@@ -2088,13 +2103,9 @@ class VelocicyberApp(App):
             self.say("Action result (" + event["tool"] + "):\n" + event["output"], kind="output")
             return
         if kind == "cautious.review":
-            gate = self.engine.review_gate
-            if not self.busy or gate is None or gate.pending is None or gate.pending["id"] != event["id"]:
-                return  # Replaying saved history never reopens an old approval.
-            self.activity = "Awaiting your approval — " + ("network use" if event.get("network") else "one action")
-            self.update_activity()
-            self.push_screen(ActionReview(event, gate.identity.reference),
-                             lambda approved: self.review_decided(approved, gate, event["id"]))
+            # Provider callbacks may arrive without Textual's active-app context.
+            # Mount the dialog through the UI message loop, then recheck its gate.
+            self.call_later(self.show_action_review, event)
             return
         if kind == "cautious.review.closed":
             for screen in list(reversed(self.screen_stack)):

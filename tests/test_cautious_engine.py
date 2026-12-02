@@ -321,3 +321,91 @@ def test_setup_storage_failure_never_reopens_normal_execution(settings, identity
     with pytest.raises(ValueError, match="interrupted"):
         engine.resume_session(saved)
     engine.close()
+
+
+@pytest.mark.parametrize("approved", [True, False])
+async def test_api_model_change_still_requires_visible_human_approval_for_file_creation(
+    settings, native_engine, identity, monkeypatch, cautious_ready, approved
+):
+    from textual.widgets import TextArea
+
+    from velocicyber.ui.app import VelocicyberApp
+    from velocicyber.ui.cautious import ActionReview
+
+    requests = []
+    summary = "Create approved.txt inside the workspace with the text hello; no other files are changed."
+
+    class Provider(BaseHTTPRequestHandler):
+        def log_message(self, *_):
+            pass
+
+        def do_POST(self):
+            requests.append(json.loads(self.rfile.read(int(self.headers["Content-Length"]))))
+            if len(requests) == 1:
+                reply = {"role": "assistant", "content": summary, "tool_calls": [
+                    {"id": "file-fixture", "type": "function", "function": {
+                        "name": "exec_command", "arguments": json.dumps({
+                            "cmd": "printf hello > approved.txt"})}}]}
+            else:
+                reply = {"role": "assistant", "content": "Created approved.txt after the operator approved it."}
+            packet = {"choices": [{"message": reply, "finish_reason": "tool_calls" if len(requests) == 1 else "stop"}],
+                      "usage": {"prompt_tokens": 100, "completion_tokens": 60, "total_tokens": 160}}
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(json.dumps(packet).encode())
+
+    async def summarize(*_):
+        return "Offline fixture journal."
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Provider)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    settings.api_url = f"http://127.0.0.1:{server.server_port}/v1"
+    settings.options["INTERPRETER_BIN"] = str(native_engine)
+    app = VelocicyberApp(settings, demo=True)
+    cautious_ready(app.engine)
+    app.engine.activate_cautious(identity, [])
+    original = app.engine.session
+    target = app.engine.workspace / "approved.txt"
+    staged = asyncio.Event()
+    task = None
+    monkeypatch.setattr("velocicyber.engine.runner.summarize", summarize)
+    try:
+        async with app.run_test(size=(110, 48)) as pilot:
+            app.show_conversation()
+            app.refresh_mode_frame()
+            app.select_api_model("cyberseek")
+            assert app.engine.session is original and app.engine.cautious
+
+            def event(value):
+                app.engine_event(value)
+                if value["type"] == "cautious.review":
+                    staged.set()
+
+            app.busy = True  # The UI marks a submitted turn busy before calling Engine.run.
+            task = asyncio.create_task(app.engine.run("Create approved.txt in the workspace.", event))
+            await asyncio.wait_for(staged.wait(), 25)
+            await pilot.pause()
+            assert isinstance(app.screen, ActionReview)
+            assert app.screen.action["summary"] == summary
+            assert "approved.txt" in app.screen.query_one("#action-code", TextArea).text
+            assert not target.exists() and not task.done() and len(requests) == 1
+            await pilot.click("#action-approve" if approved else "#action-reject")
+            if approved:
+                await asyncio.wait_for(task, 25)
+                assert target.read_text().strip() == "hello"
+            else:
+                with pytest.raises(RuntimeError):
+                    await asyncio.wait_for(task, 25)
+                assert not target.exists() and len(requests) == 1
+    finally:
+        if task is not None and not task.done():
+            await app.engine.cancel()
+            task.cancel()
+        if task is not None:
+            await asyncio.gather(task, return_exceptions=True)
+        app.engine.close()
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
