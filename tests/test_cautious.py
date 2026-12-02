@@ -344,8 +344,12 @@ async def test_mode_menu_border_and_locked_sandbox(settings, identity, cautious_
         frame = app.query_one("#mode-frame")
         assert frame.border_title == "CAUTIOUS & PROFESSIONAL"
         assert frame.border_subtitle == identity.reference
-        for name in ("mode-frame", "mode-middle", "mode-content"):
-            assert app.query_one("#" + name).styles.border_top[0] == "solid"
+        assert frame.styles.border_top[0] == "outer"
+        assert app.query_one("#mode-middle").styles.border_top[0] == "inner"
+        # All three color bands fit in two cells on each edge, reclaiming chat space.
+        content = app.query_one("#mode-content")
+        assert content.region.x == content.region.y == 2
+        assert content.size == (app.size.width - 4, app.size.height - 4)
         original = app.screen
         app.command("sandbox")
         assert app.screen is original and not app.state.sandbox_open

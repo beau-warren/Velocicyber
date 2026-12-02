@@ -243,7 +243,7 @@ class VelocicyberApp(App):
                 + 2  # Space above the guide and the command instructions.
             )
             # Center in the area above the command input and footer; short windows scroll.
-            top = max(1, (self.size.height - (6 if self.engine.cautious else 0) - 5 - group_height) // 2)
+            top = max(1, (self.size.height - (4 if self.engine.cautious else 0) - 5 - group_height) // 2)
             masthead.styles.padding = (top, 2, 0, 2)
         title.styles.height = len(banner.plain.splitlines())
         title.update(banner)
@@ -255,7 +255,7 @@ class VelocicyberApp(App):
             badge.update(Text(label, style=f"bold {color}", justify="right", no_wrap=True))
             badge.tooltip = "Open /updates-info for harness and engine versions; /update to install."
         home_badge.styles.width = min(len(label), max(1, self.size.width - 4))
-        inset = 3 if self.engine.cautious else 0
+        inset = 2 if self.engine.cautious else 0
         home_badge.styles.offset = (max(2, self.size.width - len(label) - 2 - inset), inset)
 
     def setup_menu(self):

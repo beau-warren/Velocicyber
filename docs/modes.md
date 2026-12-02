@@ -47,8 +47,9 @@ confirming. Both encode all six identity fields, preserve the company identity,
 and remain fixed for that assessment. Confirmation resets the current journal,
 turns recording ON, and locks the filesystem and network sandbox. Original
 conversation logs remain. An external Open-mode workspace returns to the default
-workspace. Blue, pink and green borders identify **Cautious & Professional Mode** and show
-the assessment reference.
+workspace. A compact blue, pink and green frame identifies **Cautious & Professional Mode**
+and shows the assessment reference. The color bands sit flush together and occupy
+two terminal cells on each edge.
 
 <a name="optional-sentinel-reviewer"></a>
 
