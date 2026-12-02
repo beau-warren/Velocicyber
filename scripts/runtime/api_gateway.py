@@ -1,10 +1,15 @@
 """Run the pinned official SDK in its isolated environment; never bypass verification."""
 
 import ctypes
+import errno
 import json
 import os
 import signal
+import socket
+import ssl
 import sys
+import time
+import urllib.error
 from pathlib import Path
 
 SUPPORTED_MODELS = frozenset({"lordx64/cyberglm", "lordx64/cyberkimi", "adverserial/cyberseek"})
@@ -14,6 +19,25 @@ POLICY_BINDINGS = (
     ("compose_digest", "deployment_configuration_digest"),
     ("tls_spki_sha256", "tls_spki_sha256"),
 )
+
+
+AUTHORIZATION_RETRY_DELAYS = (2, 5)
+
+
+def transient_connection_error(error):
+    """Classify transport failures, never HTTP denials or certificate failures."""
+    if isinstance(error, urllib.error.HTTPError):
+        return False
+    if isinstance(error, urllib.error.URLError):
+        error = error.reason
+    if isinstance(error, ssl.SSLCertVerificationError):
+        return False
+    return isinstance(error, (TimeoutError, ConnectionError, socket.gaierror)) or (
+        isinstance(error, OSError) and error.errno in {
+            errno.ETIMEDOUT, errno.ECONNRESET, errno.ECONNREFUSED,
+            errno.EHOSTUNREACH, errno.ENETUNREACH, errno.EPIPE,
+        }
+    )
 
 
 def policy_dispatcher(core, policy):
@@ -26,7 +50,34 @@ def policy_dispatcher(core, policy):
     # an approved policy, not arbitrary names or aliases for a different model.
     core.CANONICAL_MODELS = core.CANONICAL_MODELS | {policy["model_id"]}
 
+    class AuthorizationConnectionUnavailable(core.GatewayError):
+        """Raised only while obtaining entitlement, before inference dispatch."""
+
     class PolicyDispatcher(core.Dispatcher):
+        def entitlement(self, *args, **kwargs):
+            try:
+                return super().entitlement(*args, **kwargs)
+            except core.GatewayError as error:
+                # The pinned SDK wraps billing transport errors with their cause.
+                # Never infer replay safety from a 502 status or message alone.
+                if type(error) is core.GatewayError and transient_connection_error(error.__cause__):
+                    raise AuthorizationConnectionUnavailable("Billing authorization connection unavailable.") from error
+                raise
+
+        def completion(self, api_key, payload):
+            for delay in (*AUTHORIZATION_RETRY_DELAYS, None):
+                try:
+                    # Recheck the proof on every attempt. The SDK has not reached
+                    # VerifiedSession on the only exception we catch here.
+                    return super().completion(api_key, payload)
+                except AuthorizationConnectionUnavailable:
+                    if delay is None:
+                        raise core.GatewayError(
+                            "Billing authorization connection unavailable after 3 attempts. "
+                            "Model generation did not start. Try again later."
+                        ) from None
+                    time.sleep(delay)
+
         def proof_for(self, model):
             if model != policy["model_id"]:
                 raise core.VerificationFailed(

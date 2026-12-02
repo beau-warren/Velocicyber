@@ -42,7 +42,8 @@ choosing hardware.
 
 ## ![Capabilities](assets/docs/headings/h2-capabilities.svg)
 
-- Use CyberKimi, CyberGLM or CyberSeek through the Adverserial.ai confidential API client.
+- Use CyberKimi, CyberGLM or CyberSeek through the Adverserial.ai confidential API client,
+  with bounded recovery for temporary authorization-connection failures.
 - Select a supported Lambda GPU model, review compatible capacity and hourly
   pricing, then approve instance launch and model deployment. Upload progress
   refreshes every 60 seconds as download events arrive; completion appears immediately.
