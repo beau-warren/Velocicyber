@@ -80,8 +80,18 @@ def parse_reply(body: bytes, content_type: str) -> dict:
                 )
                 if call.get("id"):
                     target["id"] = call["id"]
+                function = call.get("function")
+                if function is None:
+                    continue  # Optional SSE fields may explicitly carry no new fragment.
+                if not isinstance(function, dict):
+                    raise ValueError("Streamed tool function must be an object or null.")
                 for field in ("name", "arguments"):
-                    target["function"][field] += call.get("function", {}).get(field, "")
+                    fragment = function.get(field)
+                    if fragment is None:
+                        continue
+                    if not isinstance(fragment, str):
+                        raise ValueError(f"Streamed tool {field} must be text or null.")
+                    target["function"][field] += fragment
     if not finished:
         raise ValueError("Incomplete or length-limited provider response")
     if calls:

@@ -115,6 +115,10 @@ does not approve it. Missing explanations, parallel tool calls, unsupported tool
 and sandbox escalation are blocked. A running execution must be polled before
 another action can begin.
 
+A failure before the first approval does not release the proposed executable.
+Keep the saved assessment; after resolving the reported error, retry the request
+or use `/resume` to continue. Its scope and authorization window still apply.
+
 An invocation can contain a multi-command script: review all of it. This is not
 static proof of a script's effects or a limit of one operating-system process.
 Do not approve detached/background jobs or unattended loops. Automatic task
