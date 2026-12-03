@@ -264,7 +264,16 @@ def check_runtime(cfg, docker):
         "assert torch.cuda.is_available(), 'CUDA unavailable'; "
         "assert (torch.ones(1, device='cuda') + 1).item() == 2"
     )
-    if cfg.get("vllm_cli"):
+    if cfg.get("repo") == "Amazon-FMR/Ergo":
+        program += (
+            "; from vllm.tool_parsers import ToolParserManager"
+            "; from vllm.reasoning import ReasoningParserManager"
+            "; assert ToolParserManager.get_tool_parser('ergo')"
+            "; assert ReasoningParserManager.get_reasoning_parser('ergo')"
+            "; assert torch.cuda.device_count() == 8, 'Ergo requires eight GPUs'"
+            "; assert all(torch.cuda.get_device_capability(i)[0] == 10 for i in range(8)), 'Ergo requires Blackwell'"
+        )
+    elif cfg.get("vllm_cli"):
         program += (
             "; import vllm.tool_parsers.inkling_tool_parser"
             "; import vllm.reasoning.inkling_reasoning_parser"
@@ -406,6 +415,8 @@ def serve(cfg, *, tensorfold_prepare=None, tensorfold_options=None):
                 mounts, arguments = tensorfold_options(cfg, folder)
             elif cfg.get("vllm_cli"):
                 mounts += ["--entrypoint", "vllm"]
+                if cfg.get("repo") == "Amazon-FMR/Ergo":
+                    mounts += ["--env", "VLLM_USE_RUST_FRONTEND=1"]
         # Resolve the image before replacing a working server.
         progress("server_starting")
         if not image_pulled:

@@ -10,10 +10,11 @@ from velocicyber.models.pi_profiles import PI_MODEL_REPO as PI_MODEL_REPO
 from velocicyber.models.pi_profiles import PI_PROFILES
 
 API_MODELS = {
+    "cyberseek": ("CyberSeek", "adverserial/cyberseek", 1048576),
     "cyberkimi": ("CyberKimi", "lordx64/cyberkimi", 32768),
     "cyberglm": ("CyberGLM", "lordx64/cyberglm", 131072),
-    "cyberseek": ("CyberSeek", "adverserial/cyberseek", 1048576),
 }
+DEFAULT_API_MODEL = API_MODELS["cyberseek"][1]
 
 
 def read_assignments(path: Path) -> dict[str, str]:
@@ -37,7 +38,7 @@ class Settings:
     root: Path
     local_model: str
     dataset_repo: str
-    api_model: str = "lordx64/cyberkimi"
+    api_model: str = DEFAULT_API_MODEL
     api_url: str = "https://api.adverserial.ai/v1"
     secrets: dict[str, str] = field(default_factory=dict, repr=False)
     options: dict[str, str] = field(default_factory=dict)
@@ -55,7 +56,7 @@ class Settings:
             # Configured repositories populate the picker; loading requires selection.
             local_model="",
             dataset_repo=modules.get("FINETUNING_REPO", ""),
-            api_model=modules.get("API_MODEL", "lordx64/cyberkimi"),
+            api_model=modules.get("API_MODEL", DEFAULT_API_MODEL),
             api_url=modules.get("API_BASE_URL", "https://api.adverserial.ai/v1"),
             secrets=values,
             options=modules,

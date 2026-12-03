@@ -638,6 +638,8 @@ def test_encrypted_gateway_error_is_readable_without_changing_raw_capture():
     ("adverserial/cyberseek", "CYBERSEEK_MAX_OUTPUT_TOKENS"),
 ])
 def test_api_output_budget(settings, alias, key):
+    assert settings.api_output_limit() == 16384  # CyberSeek startup default.
+    settings.api_model = "cyberkimi"
     assert settings.api_output_limit() is None
     settings.api_model = alias
     assert settings.api_output_limit() == 16384

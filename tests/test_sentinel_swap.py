@@ -148,7 +148,7 @@ async def test_changed_provider_needs_a_new_confirmation(swap_case):
         app.demo = False
         app.set_sentinel(True)
         await pilot.pause()
-        assert "CyberKimi" in app.screen.details
+        assert "CyberSeek" in app.screen.details
         app.settings.api_model = "lordx64/cyberglm"
         await choose(pilot, 1)
         # The replacement confirmation is deferred until the next refresh.

@@ -6,7 +6,7 @@
 
 ## ![First session](../assets/docs/headings/h2-first-session.svg)
 
-- `/api`: select CyberKimi, CyberGLM or CyberSeek.
+- `/api`: select CyberSeek (the default), CyberKimi or CyberGLM.
 - `/local & cloud models` (shortcut `/local`): select a Pi CPU or Lambda GPU model,
   then confirm it or view its hardware/download details.
   MOG first offers **64K** or **1 million** context; each has its own GPU requirements.
@@ -89,7 +89,8 @@ a confirmed vulnerability. Model reports and summaries are marked unverified.
 ON requests at most one tool-free summary after a successful turn, from the
 selected coding model. Each request covers only a bounded tail of that turn's
 new journal records (up to 6,000 characters), with a 256-token output budget and
-a 60-second request deadline. Long turns still retain earlier activity entries;
+a 60-second request deadline. Ergo uses a 2,048-token budget to allow for its
+always-on reasoning before the same short summary. Long turns still retain earlier activity entries;
 the summary identifies the entries it covers. Summary failure or cancellation
 keeps the activity records and does not fail completed coding work. OFF makes
 no journal-summary requests. Journaling does not require fine-tuning collection.

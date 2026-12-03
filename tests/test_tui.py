@@ -696,7 +696,7 @@ async def test_resume_menu_filters_restores_transcript_and_waits_for_prompt(sett
         transcript = "\n".join(line.text for line in app.query_one("#log", RichLog).lines)
         assert "Repair the parser" in transcript and "The parser fix is ready." in transcript
         assert "$ python3 check.py" in transcript and "Parser checks passed." in transcript
-        assert "Next reply uses CyberKimi" in transcript
+        assert "Next reply uses CyberSeek" in transcript
         assert not notifications
         assert not settings.data.exists()
 
@@ -806,7 +806,7 @@ async def test_api_picker_requires_explicit_model_selection(settings):
         display = app.query_one("#dashboard", Static).render()
         return [
             next(style.foreground.hex for text, style in display.render() if name in text)
-            for name in (settings.local_model, "CyberKimi")
+            for name in (settings.local_model, "CyberSeek")
         ]
 
     async with app.run_test(size=(80, 28)) as pilot:
@@ -814,9 +814,9 @@ async def test_api_picker_requires_explicit_model_selection(settings):
         await pilot.press("backslash", "a", "p", "i", "enter")
         assert isinstance(app.screen, Menu)
         assert app.screen.options == [
+            ("cyberseek", "CyberSeek — Adverserial.ai"),
             ("cyberkimi", "CyberKimi — Adverserial.ai"),
             ("cyberglm", "CyberGLM — Adverserial.ai"),
-            ("cyberseek", "CyberSeek — Adverserial.ai"),
         ]
         assert app.state.active_provider == "local"
         await pilot.press("escape")
@@ -943,7 +943,7 @@ async def test_saved_gpu_refreshes_once_and_static_title(settings, monkeypatch):
             == "#9399A3"
         )
         assert (
-            next(style.foreground.hex for text, style in first.render() if "CyberKimi" in text)
+            next(style.foreground.hex for text, style in first.render() if "CyberSeek" in text)
             == "#39FF14"
         )
         assert str(app.query_one("#title", Static).render()) == title
@@ -1002,7 +1002,7 @@ async def test_conversation_progress_and_tool_output_in_small_terminal(settings,
         await pilot.pause(0.3)
         assert app.conversation and app.busy
         log = app.query_one("#log", RichLog)
-        assert "Chat model: CyberKimi" in log.border_title
+        assert "Chat model: CyberSeek" in log.border_title
         assert "bold" in log.border_title and "#39ff14" in log.border_title.lower()
         assert log.styles.border_title_align == "left"
         # GPU startup may finish during an API reply. Keep the reply's actual
@@ -1011,7 +1011,7 @@ async def test_conversation_progress_and_tool_output_in_small_terminal(settings,
         app.state.model_ready = True
         app.state.gpu_status = GPUStatus.RUNNING
         app.animate()
-        assert "CyberKimi" in log.border_title
+        assert "CyberSeek" in log.border_title
         assert app.query_one("#masthead").region.height == 9
         assert "Writing response" in str(app.query_one("#activity", Static).render())
         preview = app.query_one("#live-response", RichLog)

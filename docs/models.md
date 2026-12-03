@@ -12,9 +12,13 @@ Choose `/local & cloud models` → **More Details** for the matching in-app requ
 
 | Model | Provider model ID | Selection |
 | --- | --- | --- |
+| CyberSeek (default) | `adverserial/cyberseek` | `/api` → **CyberSeek** |
 | CyberKimi | `lordx64/cyberkimi` | `/api` → **CyberKimi** |
 | CyberGLM | `lordx64/cyberglm` | `/api` → **CyberGLM** |
-| CyberSeek | `adverserial/cyberseek` | `/api` → **CyberSeek** |
+
+CyberSeek is the startup default. An explicit `API_MODEL` in your own `Modules.txt`
+still takes precedence. CyberKimi/CyberGLM remain manual choices; their availability
+is controlled by the provider.
 
 All use the Adverserial.ai confidential API client. Supply your own
 `ADVERSARIAL_API` key during [setup](installation.md#first-run-setup) or in `.env`;
@@ -56,7 +60,7 @@ Capacity choices use the menu's GB labels; profile floors, host RAM and disk
 requirements below are in GiB. Floors are configured planning allowances, not
 measured universal minimums. GPU architecture and count must also match the
 profile: total VRAM alone does not establish compatibility. Profiles use **32K context**,
-except Flint and Inkling at **64K** and MOG at **64K or 1M**, with text/coding tools
+except Flint, Inkling and Ergo at **64K** and MOG at **64K or 1M**, with text/coding tools
 and one request at a time.
 
 | Model | Lambda capacity choice | Profile VRAM floor | Host RAM minimum | Disk minimum | Serving backend |
@@ -69,6 +73,7 @@ and one request at a time.
 | [GLM-5.3 Flash TensorFold](#glm-53-flash-exl3tensorfold) | Cluster 360 GB, 2× B200; experimental | 256 GiB | 256 GiB | 512 GiB | TensorFold |
 | [Inkling 2 Mini Derisked](#inkling-2-mini-derisked) | Single 80 GB H100 recommended; 180 GB B200 also supported | 32 GiB; Hopper/Blackwell required | 64 GiB | 128 GiB | Dedicated vLLM Inkling build |
 | [SAGE A1P5 BF16 V2](#sage-a1p5-bf16-v2) | Single 180 GB B200 recommended | 96 GiB | 128 GiB | 256 GiB | vLLM |
+| [Amazon Ergo MXFP4](#amazon-ergo-mxfp4) | Cluster 1440 GB, 8× B200 on one host | 1024 GiB; eight B200s required | 1024 GiB | 1536 GiB | Dedicated vLLM Ergo build |
 
 Fresh startup includes GPU boot, model download/checksums, serving-image setup,
 loading and readiness checks. Cached startup assumes weights and the serving
@@ -86,6 +91,7 @@ image downloads or compilation can exceed these ranges.
 | GLM-5.3 Flash TensorFold | 25–60 min | 5–15 min | Projected; unmeasured on Lambda |
 | Inkling 2 Mini Derisked | 10–25 min | 3–8 min | Projected from earlier M.O.G. transfer; unmeasured on Lambda |
 | SAGE A1P5 BF16 V2 | 15–30 min | 3–8 min | Projected; unmeasured on Lambda |
+| Amazon Ergo MXFP4 | 1–3 hours | 10–30 min | Projected; assumes 100–300 MB/s transfer; unmeasured on Lambda |
 
 These are the harness's current estimates, not timing guarantees. The differences
 include download formats and serving backends, not just weight size.
@@ -262,6 +268,50 @@ Sources: [publisher deployment kit](https://huggingface.co/Blackfrost-AI/Inkling
 [upstream hardware guidance](https://huggingface.co/thinkingmachines/Inkling-2-Mini#required-hardware),
 and [vLLM runtime support](https://vllm.ai/blog/2026-11-20-inkling2-mini).
 Review the publisher's model terms before use.
+
+<a name="amazon-ergo-mxfp4"></a>
+
+### ![Amazon Ergo MXFP4](../assets/docs/headings/h3-amazon-ergo-mxfp4.svg)
+
+[Amazon-FMR/Ergo](https://huggingface.co/Amazon-FMR/Ergo) is an open-weights
+**1.1T-parameter MoE with 55B active parameters**, available under
+`/local & cloud models` → **Confirm selected model choice** or **More Details**.
+
+- **Recommended and smallest enabled Lambda option: Cluster 1440 GB (8× B200)**
+  on one NVLink-connected host. The profile requires **1024 GiB total VRAM** as a
+  planning floor, **1024 GiB host RAM** and **1536 GiB disk**. Single GPUs, 4× B200,
+  and H100/A100 clusters are not enabled. These are conservative deployment
+  requirements, not measured universal minimums; 55B active does not mean only
+  55B parameters need to be stored.
+- **626.06 GB / 583.07 GiB of weights across 65 shards** in the reviewed checkpoint.
+  The native MXFP4 quantization applies to routed experts; other tensors retain
+  their published precision. Weights download directly to Lambda. The Pi only
+  coordinates the job. Allow additional space for the **~10 GB compressed image**,
+  extraction and runtime caches.
+- **64K context**, one text/coding request at a time, TP8/expert parallelism and
+  native Ergo tool/reasoning parsers. The dedicated Linux AMD64 vLLM image is
+  pinned by digest and uses CUDA **13.2.1** with the Rust frontend. A compatible
+  NVIDIA driver is required; the harness checks the runtime before downloading
+  weights and does not update drivers automatically. Fixed reasoning stays on;
+  the server response cap is **16K tokens**. Readiness and optional journal summaries
+  allow 2,048 output tokens for reasoning plus their short answer. The advertised 1M context and the
+  separate DSpark draft are not enabled in this profile.
+- **Projected transfer: 35–105 minutes** at an assumed 100–300 MB/s;
+  **1–3 hours fresh startup**, **10–30 minutes cached** on a running instance.
+  Capacity waits, slow transfers, checksum verification and compilation may add time.
+- Lambda's published 8× B200 rate on **2026-12-03** is approximately
+  **$61.52/hour before tax** ($7.69 per GPU). The launch confirmation uses live
+  account pricing and capacity and still requires approval.
+- **Live Lambda inference/tool use remains unvalidated.** Readiness requires
+  text, a parsed tool call and a simulated tool-result follow-up. These checks
+  do not execute tools. The model uses the
+  [Amazon Ergo Open-Weights License](https://huggingface.co/Amazon-FMR/Ergo/blob/main/LICENSE.md)
+  and its acceptable-use terms; model weights are not covered by the harness's Apache license.
+
+Sources: [official model card](https://huggingface.co/Amazon-FMR/Ergo),
+[vLLM serving recipe](https://recipes.vllm.ai/Amazon-FMR/Ergo),
+[SGLang hardware guidance](https://docs.sglang.io/cookbook/autoregressive/Amazon/Ergo),
+and [Lambda pricing](https://lambda.com/pricing).
 
 <a name="configuring-the-gpu-model-menu"></a>
 
