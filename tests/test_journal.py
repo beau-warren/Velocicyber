@@ -257,14 +257,18 @@ def test_journal_does_not_follow_external_symlinks(engine, tmp_path, name):
         {"content": "", "tool_calls": [{"id": "untrusted", "function": {"name": "exec_command"}}]},
     ],
 )
-async def test_summary_uses_bounded_tool_free_request(settings, monkeypatch, reply):
+@pytest.mark.parametrize("model,budget", [("test-model", 256), ("Amazon-FMR/Ergo", 2048)])
+async def test_summary_uses_bounded_tool_free_request(settings, monkeypatch, reply, model, budget):
     requests = []
 
     def respond(request):
         body = json.loads(request.content)
         requests.append(body)
         assert "tools" not in body and len(body["messages"]) == 2
-        assert body["max_tokens"] == 256 and body["stream"] is True
+        assert body["max_tokens"] == budget and body["stream"] is True
+        if model == "Amazon-FMR/Ergo":
+            assert body["temperature"] == 1.0 and body["top_p"] == 0.99
+            assert "chat_template_kwargs" not in body
         assert "test-key" not in request.content.decode()
         return httpx.Response(200, json={"choices": [{"finish_reason": "stop", "message": reply}]})
 
@@ -273,7 +277,7 @@ async def test_summary_uses_bounded_tool_free_request(settings, monkeypatch, rep
         "velocicyber.journal.httpx.AsyncClient",
         lambda **kwargs: original(transport=httpx.MockTransport(respond), **kwargs),
     )
-    args = (settings, "pi", "test-model", "http://127.0.0.1:18001/v1", [{"id": 1, "text": "check"}])
+    args = (settings, "local", model, "http://127.0.0.1:18000/v1", [{"id": 1, "text": "check"}])
     if reply.get("tool_calls"):
         with pytest.raises(ValueError, match="tool"):
             await summarize(*args)

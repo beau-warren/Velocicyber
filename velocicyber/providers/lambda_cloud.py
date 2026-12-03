@@ -13,7 +13,13 @@ from pathlib import Path
 import httpx
 
 from velocicyber.engine.context import ContextBudget, served_context_window
-from velocicyber.models.gpu_profiles import GPU_PROFILES, INKLING_REPO, MOG_SEC_REPO, gpu_profile
+from velocicyber.models.gpu_profiles import (
+    ERGO_REPO,
+    GPU_PROFILES,
+    INKLING_REPO,
+    MOG_SEC_REPO,
+    gpu_profile,
+)
 from velocicyber.models.pi_profiles import PI_PROFILES
 from velocicyber.providers.huggingface import model_download_token
 from velocicyber.state import GPUStatus
@@ -287,6 +293,24 @@ class GPUManager:
             ):
                 raise ValueError("TensorFold profile requires 4-bit MCG EXL3 routed experts.")
             parsers[profile.family] = ("tensorfold", "tensorfold")
+        elif repo == ERGO_REPO:
+            quant = config.get("quantization_config", {})
+            if (config.get("architectures") != ["ErgoForCausalLM"]
+                    or quant.get("quant_method") != "mxfp4"):
+                raise ValueError("Ergo requires the reviewed architecture and native MXFP4 checkpoint.")
+            required = {"config.json", "model.safetensors.index.json", "generation_config.json",
+                        "chat_template.jinja", "tokenizer.json", "tokenizer_config.json", "tokenizer.model"}
+            if not required.issubset({file.rfilename for file in info.siblings}):
+                raise ValueError("Ergo checkpoint is incomplete; index, template and tokenizer files are required.")
+            index_path = hf_hub_download(repo, "model.safetensors.index.json", revision=info.sha,
+                                         token=token, cache_dir=self.settings.runtime / "hf-cache")
+            index = json.loads(Path(index_path).read_text())
+            mapping = index.get("weight_map") if isinstance(index, dict) else None
+            if (not isinstance(mapping, dict) or not mapping
+                    or not all(isinstance(name, str) for name in mapping.values())
+                    or set(mapping.values()) != {file.rfilename for file in weights}):
+                raise ValueError("Ergo checkpoint shard index does not match the available weights.")
+            parsers[family] = ("ergo", "ergo")
         elif repo == INKLING_REPO:
             quant = config.get("quantization_config", {})
             if (config.get("architectures") != ["Inkling2LoopForConditionalGeneration"]
@@ -324,8 +348,8 @@ class GPUManager:
                 files.append({"filename": file.rfilename, "size": file.size, "sha256": checksum})
         text_config = config.get("text_config", config)
         context_window = int(text_config.get("max_position_embeddings", text_config.get("model_max_length", 0)))
-        if repo == INKLING_REPO and context_window < profile.context_window:
-            raise ValueError("Inkling checkpoint does not support the configured 64K context.")
+        if repo in {ERGO_REPO, INKLING_REPO} and context_window < profile.context_window:
+            raise ValueError("Selected checkpoint does not support the configured 64K context.")
         if repo == MOG_SEC_REPO:
             if context_window < profile.context_window:
                 raise ValueError("MOG checkpoint does not support the selected context window.")
@@ -639,7 +663,7 @@ class GPUManager:
             "download_files": spec.download_files,
             "extra_arguments": profile.arguments if profile else (),
             "max_num_seqs": 1 if profile else 2,
-            "vllm_cli": spec.repo == INKLING_REPO,
+            "vllm_cli": spec.repo in {ERGO_REPO, INKLING_REPO},
         }
         if spec.backend == "tensorfold":
             lock = json.loads((self.settings.root / "config/locks/serving.lock.json").read_text())
@@ -713,6 +737,10 @@ class GPUManager:
             image = lock.get("model_images", {}).get(spec.repo, {}).get("image")
             if not image:
                 raise ValueError("This model needs its dedicated runtime pin in config/locks/serving.lock.json.")
+            if spec.repo == ERGO_REPO and not re.fullmatch(
+                r"vllm/vllm-openai@sha256:[0-9a-f]{64}", image
+            ):
+                raise ValueError("Ergo requires its pinned official vLLM image digest.")
             if spec.backend == "tensorfold":
                 pin = lock["model_images"][spec.repo]
                 if not re.fullmatch(r"[0-9a-f]{40}", pin.get("source_revision", "")) or not re.fullmatch(
@@ -833,11 +861,7 @@ class GPUManager:
                         json={
                             "model": self.settings.local_model,
                             "messages": [{"role": "user", "content": "Reply with OK."}],
-                            "max_tokens": 256 if self.settings.local_model == INKLING_REPO else 32,
-                            "chat_template_kwargs": (
-                                {"reasoning_effort": "none"} if self.settings.local_model == INKLING_REPO
-                                else {"enable_thinking": False}
-                            ),
+                            **self.readiness_options(),
                         },
                     )
                     probe.raise_for_status()
@@ -866,6 +890,17 @@ class GPUManager:
                 self.state.private_target = "gpu"
         return self.state.model_ready
 
+    def readiness_options(self, *, tool=False):
+        if self.settings.local_model == ERGO_REPO:
+            # Ergo always reasons; a 32-token non-thinking probe can falsely fail readiness.
+            return {"max_tokens": 2048, "temperature": 1.0, "top_p": 0.99}
+        if self.settings.local_model == INKLING_REPO:
+            options = {"max_tokens": 256, "chat_template_kwargs": {"reasoning_effort": "none"}}
+        else:
+            options = {"max_tokens": 128 if tool else 32,
+                       "chat_template_kwargs": {"enable_thinking": False}}
+        return {**options, **({"temperature": 0} if tool else {})}
+
     async def check_tools(self, client):
         """One non-executing parser check before enabling a new agentic profile."""
         response = await client.post(
@@ -889,12 +924,7 @@ class GPUManager:
                     }
                 ],
                 "tool_choice": "auto",
-                "max_tokens": 256 if self.settings.local_model == INKLING_REPO else 128,
-                "temperature": 0,
-                "chat_template_kwargs": (
-                    {"reasoning_effort": "none"} if self.settings.local_model == INKLING_REPO
-                    else {"enable_thinking": False}
-                ),
+                **self.readiness_options(tool=True),
             },
         )
         response.raise_for_status()
@@ -914,9 +944,9 @@ class GPUManager:
                 "The model has not been enabled; inspect the serving configuration."
             )
 
-        if self.settings.local_model == INKLING_REPO:
+        if self.settings.local_model in {ERGO_REPO, INKLING_REPO}:
             # Exercise serialization of prior tool arguments/results, without running a tool.
-            call = {**calls[0], "id": calls[0].get("id") or "inkling-readiness"}
+            call = {**calls[0], "id": calls[0].get("id") or "model-readiness"}
             followup = await client.post(
                 self.state.local_url + "/chat/completions",
                 timeout=httpx.Timeout(120, connect=10, write=10, pool=10),
@@ -927,13 +957,12 @@ class GPUManager:
                         {"role": "assistant", "content": None, "tool_calls": [call]},
                         {"role": "tool", "tool_call_id": call["id"], "name": "readiness_probe", "content": "OK"},
                     ],
-                    "max_tokens": 256,
-                    "chat_template_kwargs": {"reasoning_effort": "none"},
+                    **self.readiness_options(),
                 },
             )
             followup.raise_for_status()
             if not followup.json()["choices"][0]["message"].get("content"):
-                raise RuntimeError("Inkling tool-result follow-up returned no text; model not enabled.")
+                raise RuntimeError("Model tool-result follow-up returned no text; model not enabled.")
 
     async def close_tunnel(self):
         self.state.model_ready = False

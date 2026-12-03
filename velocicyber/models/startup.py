@@ -1,4 +1,4 @@
-"""Offline planning estimates, based on September–November 2026 GPU validation.
+"""Offline planning estimates, based on September–December 2026 GPU validation.
 
 Fresh startup includes boot, transfer, checksum, model load and inference check.
 Cached startup assumes weights remain on an already-running compatible GPU.
@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from velocicyber.config import PI_MODEL_NOTICE, PI_MODEL_REPO
 from velocicyber.models.gpu_profiles import (
     CYBER_FROST_REPO,
+    ERGO_REPO,
     FLINT_REPO,
     GLM53_EXL3_REPO,
     INKLING_REPO,
@@ -34,6 +35,7 @@ class StartupEstimate:
 
 
 ESTIMATES = {
+    ERGO_REPO: StartupEstimate("1–3 hours", "10–30 min", projected=True),
     INKLING_REPO: StartupEstimate("10–25 min", "3–8 min", projected=True),
     FLINT_REPO: StartupEstimate("35–70 min", "3–6 min", projected=True),
     SAGE_REPO: StartupEstimate("15–30 min", "3–8 min", projected=True),
@@ -190,6 +192,21 @@ def model_details(repo, *, ready=False, variant=""):
             "Listed prices (2026-10-19): A10 24 GB ~$1.29/hour; "
             "A6000 48 GB ~$1.09/hour, before tax.\n"
             "The launch confirmation uses current Lambda pricing and availability."
+        )
+    if repo == ERGO_REPO:
+        timing = (
+            "\n\nTransfer only: ~35–105 min at an assumed 100–300 MB/s; unmeasured on Lambda.\n"
+            "Fresh startup adds boot, a ~10 GB compressed image, checksums and model loading.\n"
+            "Cached startup requires the complete weights and image on an already-running GPU.\n"
+            "Allow at least 1024 GiB host RAM and 1536 GiB disk.\n"
+            "8× B200 on one NVLink-connected host; TP8 plus expert parallelism.\n"
+            "The Pi coordinates the job; it does not download or run these weights.\n"
+            "Native Ergo tool/reasoning parsers; 64K context and a 16K server response cap.\n"
+            "The publisher's 1M context, MXFP8/BF16 variants and separate DSpark draft are not enabled.\n"
+            "CUDA 13.2.1 runtime check precedes weight download; no automatic driver updates.\n"
+            "Listed Lambda price (2026-12-03): 8× B200 ~$61.52/hour before tax.\n"
+            "Launch confirmation uses current price and capacity; no GPU starts on model selection.\n"
+            "License: Amazon Ergo Open-Weights License; review the publisher's license and acceptable-use terms."
         )
     if repo == INKLING_REPO:
         timing = (

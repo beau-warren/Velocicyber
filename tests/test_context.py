@@ -23,7 +23,7 @@ def test_context_follows_loaded_model_and_never_reuses_another_models_window(set
     state.model_context_window = 0
     assert engine.context_budget().window == 16384  # Explicit serving profile fallback.
     state.active_provider = "api"
-    assert engine.context_budget().window == 32768
+    assert engine.context_budget().window == 1048576
 
 
 @pytest.mark.parametrize("value", ["[]", "invalid", '{"model":true}', '{"model":1024}'])

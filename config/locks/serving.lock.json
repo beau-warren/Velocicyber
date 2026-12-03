@@ -68,6 +68,17 @@
         "model-00001-of-00001.safetensors": "b1156b5d53ddabf927a8e3f209eebc5da610d2b90ed8c14a6a945b78080bef21",
         "mtp.safetensors": "7c3b651317f01f73bcf4e1dceba66ef8b7e1a1eac6bc171e882e690a4b10a1d2"
       }
+    },
+    "Amazon-FMR/Ergo": {
+      "image": "vllm/vllm-openai@sha256:ff45b54f0a0b04ff40c4d7f114dffe4110003767d275907331e310dab360ed37",
+      "source_tag": "amazon-fmr-ergo",
+      "image_source_revision": "7fd7b0f9381ec3f4582b0e756eeffe720b6ce6be",
+      "checked_on": "2026-12-03",
+      "backend": "vllm",
+      "reason": "Official linux/amd64 Ergo image (CUDA 13.2.1), explicit vllm serve entrypoint and Rust frontend, native Ergo parsers. 64K single-host 8x B200 TP8/EP8 profile without DSpark; live Lambda validation pending.",
+      "reviewed_model_revision": "746d7568105afa62f08e88f7632cef007897e1be",
+      "reviewed_weight_bytes": 626061868552,
+      "reviewed_weight_shards": 65
     }
   }
 }

@@ -3,6 +3,7 @@
 import re
 from dataclasses import dataclass
 
+ERGO_REPO = "Amazon-FMR/Ergo"
 INKLING_REPO = "Blackfrost-AI/Inkling-2-Mini-Derisked"
 
 CYBER_FROST_REPO = "Blackfrost-AI/CYBER-FROST-3.8-BF16"
@@ -45,6 +46,35 @@ class ServingProfile:
 
 
 GPU_PROFILES = {
+    ERGO_REPO: ServingProfile(
+        family="ergo",
+        context_window=65536,
+        minimum_vram_gib=1024,
+        minimum_host_memory_gib=1024,
+        minimum_disk_gib=1536,
+        gpu_families=("B200",),
+        gpu_counts=(8,),
+        arguments=(
+            "--dtype", "bfloat16",
+            "--enable-expert-parallel",
+            "--enable-chunked-prefill",
+            "--max-num-batched-tokens", "2048",
+            "--enable-prefix-caching",
+            "--async-scheduling",
+            "--tool-strict-level", "function",
+            "--override-generation-config",
+            '{"temperature":1.0,"top_p":0.99,"max_new_tokens":16384}',
+        ),
+        notice=(
+            "Lambda GPUs required · 1.1T MoE / 55B active · MXFP4 routed experts.\n"
+            "626.06 GB weights (~583.07 GiB); this is not a Pi CPU model.\n"
+            "Recommended / smallest enabled menu choice: Cluster 1440 GB (8× B200).\n"
+            "Planning floor: 1024 GiB VRAM; single GPUs and 4× B200 are not enabled.\n"
+            "Harness context: 64K, text/coding, one request; fixed reasoning enabled.\n"
+            "Dedicated CUDA 13.2 vLLM image; compatible NVIDIA driver required.\n"
+            "Projected requirements; Lambda inference/tool use awaiting live validation."
+        ),
+    ),
     INKLING_REPO: ServingProfile(
         family="inkling2_loop",
         context_window=65536,
