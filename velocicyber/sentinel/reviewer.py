@@ -5,6 +5,7 @@ import hashlib
 import json
 import time
 
+from velocicyber.cautious.identity import EMERGENCY_MODE, MODE, mode_label
 from velocicyber.engine.capture import utcnow
 from velocicyber.engine.sessions import private_read, private_write
 from velocicyber.sentinel.data import SentinelStore
@@ -79,18 +80,32 @@ def parse_verdict(text, scope):
     return verdict
 
 
-def consent(settings, state=None):
+def consent(settings, state=None, *, mode=MODE):
     """Prepare the mandatory policy; runtime readiness is checked before activation."""
     if state is not None and (state.sentinel_model != REQUIRED_REVIEWER
             or not state.sentinel_enabled or not state.sentinel_ready):
-        raise ValueError("Cautious & Professional requires CyberSeek Sentinel to be ready.")
+        raise ValueError(mode_label(mode) + " requires CyberSeek Sentinel to be ready.")
     scope, checksum = load_scope(settings.root)
-    return {"enabled": True, "model": REQUIRED_REVIEWER, "scope_sha256": checksum,
-            "scope_text": scope, "policy_version": POLICY_VERSION, "requires_human_approval": True}
+    policy = {"enabled": True, "model": REQUIRED_REVIEWER, "scope_sha256": checksum,
+              "scope_text": scope, "policy_version": POLICY_VERSION, "requires_human_approval": True}
+    if mode == EMERGENCY_MODE:
+        policy.update(requires_human_approval=False, execution_policy="operator-authorized-continuous",
+                      observation="reactive", mode=EMERGENCY_MODE)
+    elif mode != MODE:
+        raise ValueError("Unknown assessment mode.")
+    return policy
 
 
-def current_policy(policy):
-    return (isinstance(policy, dict) and policy.get("enabled") is True
+def current_policy(policy, *, mode=MODE):
+    if mode == EMERGENCY_MODE:
+        return (isinstance(policy, dict) and policy.get("enabled") is True
+                and policy.get("model") == REQUIRED_REVIEWER
+                and policy.get("policy_version") == POLICY_VERSION
+                and policy.get("mode") == EMERGENCY_MODE
+                and policy.get("observation") == "reactive"
+                and policy.get("execution_policy") == "operator-authorized-continuous"
+                and policy.get("requires_human_approval") is False)
+    return (mode == MODE and isinstance(policy, dict) and policy.get("enabled") is True
             and policy.get("model") == REQUIRED_REVIEWER
             and policy.get("policy_version") == POLICY_VERSION
             and policy.get("requires_human_approval") is True)
@@ -104,7 +119,7 @@ def save_consent(session, policy):
 
 def load_policy_scope(session, root):
     policy = session.metadata.get("sentinel_review") or {}
-    if not current_policy(policy):
+    if not current_policy(policy, mode=session.metadata.get("mode", MODE)):
         raise ValueError("This assessment requires the current CyberSeek review policy. Resume it through /resume to confirm the update.")
     scope = private_read(session.folder / "assessment-scope.md", newline="")
     checksum = hashlib.sha256(scope.encode()).hexdigest()

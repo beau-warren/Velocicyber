@@ -2,11 +2,64 @@
 
 <a name="cautious--professional-mode"></a>
 
-# ![Cautious & Professional Mode](../assets/docs/headings/h1-cautious--professional-mode.svg)
+<a name="assessment-modes"></a>
+
+# ![Assessment modes](../assets/docs/headings/h1-assessment-modes.svg)
 
 Choose **Cautious & Professional Mode** from `/Modes` for an assessment that needs
-operator review before execution and a persistent activity record. Normal mode
-keeps the existing workflow.
+operator review before execution and a persistent activity record. Choose
+**Emergency Response Mode** for continuous sequential execution with a reactive
+scope sentinel and the same identity, isolation and recordkeeping requirements.
+Normal mode keeps the existing workflow.
+
+<a name="emergency-response-mode"></a>
+
+## ![Emergency Response Mode](../assets/docs/headings/h2-emergency-response-mode.svg)
+
+Select an eligible coding model first, then `/Modes → Emergency Response`.
+Eligible choices are **MOG** (both context profiles), **Cyber-Frost-35B**, **SAGE**,
+**Ergo**, and the Pi **Qwen3.5-35B-A3B IQK**. These are reviewed MoE choices plus
+**MOG, an explicit dense-model exception**. Hardware requirements and loading times
+remain those in [model details](models.md); inclusion does not guarantee low latency.
+API coding models are unavailable in this mode; CyberSeek is the scope sentinel.
+
+Setup suggests `SEC-YYYYMMDD` from the **current UTC date** and the **current UTC
+start time**. Both are editable. Enter the authorized end time, company, contact,
+source IPs and environment; these are never inferred from a previous assessment.
+Review the complete scope and identity before confirming. The date-based reference
+can repeat for multiple assessments that day; each saved session has its own ID.
+
+After confirmation, a single neon-pink frame identifies the mode. The coding model
+supplies a short purpose and one full executable at a time, receives its result,
+and continues **without per-action approval**. CyberSeek observes executable actions
+asynchronously and can stop the task. It is not an automatic execution approver.
+An action may complete before a verdict; stopping cannot undo it. Missing, failed
+or overloaded observation stops the run instead of silently disabling Sentinel.
+Ask the operator when required facts or authorization are missing.
+
+The sandbox stays closed and locked. Identity headers, UTC window and target
+verification below still apply. `/Modes → Verify target` remains an operator step;
+ordinary HTTP traffic cannot reach an unverified origin/IP. Already verified
+requests proceed through the broker without another approval prompt. Confirming
+the initial named-exception list authorizes repeated use of those exact endpoints
+and purposes within the scope/window, with each use recorded. New exceptions cannot
+be added during automatic execution: start a new assessment to authorize them.
+Direct DNS/SSH/raw TCP remain blocked outside those brokered exceptions.
+
+The journal is mandatory and records purposes, exact-call references, results,
+identity, approved scope and the operator's continuous-execution policy. Journal
+OFF/CLEAR, alternate sentinels and Sentinel OFF are locked. Existing collection and
+upload permissions cover the separate sentinel records; journals remain local.
+`/resume` labels the mode and assessment reference, restores records and starts
+CyberSeek. It never replays an interrupted command; inspect actual effects before
+continuing. Scope or window changes require a new assessment. Esc/Ctrl+X stops work.
+
+CyberSeek remains subject to [Adverserial's terms](https://adverserial.ai/terms),
+which describe it as an assistant, not an emergency-response system. This mode
+name is a harness workflow, not a provider endorsement or a replacement for an
+incident responder's judgment. The following detailed per-action review instructions
+apply to **Cautious & Professional Mode**; shared identity, verification and
+recordkeeping controls also apply to **Emergency Response Mode**.
 
 <a name="start-an-assessment"></a>
 

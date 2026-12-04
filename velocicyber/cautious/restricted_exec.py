@@ -24,7 +24,7 @@ def restrict_sockets():
     # Linux audit architecture values and native socket syscall numbers.
     architectures = {"aarch64": (0xC00000B7, 198), "x86_64": (0xC000003E, 41)}
     if platform.machine() not in architectures:
-        raise RuntimeError("Cautious mode supports Linux ARM64 and x86-64; no execution was started.")
+        raise RuntimeError("Assessment modes support Linux ARM64 and x86-64; no execution was started.")
     architecture, socket_call = architectures[platform.machine()]
     instructions = [
         (0x20, 0, 0, 4),                   # LD seccomp_data.arch
@@ -61,5 +61,5 @@ if __name__ == "__main__":
         restrict_sockets()
         os.execvpe(sys.argv[1], sys.argv[1:], os.environ)
     except (OSError, RuntimeError) as error:
-        print("Cautious mode could not isolate execution: " + str(error), file=sys.stderr)
+        print("Assessment mode could not isolate execution: " + str(error), file=sys.stderr)
         sys.exit(1)

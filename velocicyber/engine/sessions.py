@@ -9,6 +9,7 @@ import tempfile
 import uuid
 from pathlib import Path
 
+from velocicyber.cautious.identity import ASSESSMENT_STATES
 from velocicyber.engine.capture import utcnow
 from velocicyber.engine.isolation import validate_workspace
 
@@ -161,7 +162,7 @@ class SessionStore:
                 uuid.UUID(metadata["thread_id"])
                 if not any(home.glob(f"sessions/**/rollout-*-{metadata['thread_id']}.jsonl")):
                     raise ValueError("The saved model conversation history is missing.")
-            elif metadata.get("mode") not in {"cautious-professional", "cautious-professional-pending"}:
+            elif metadata.get("mode") not in ASSESSMENT_STATES:
                 raise ValueError("The saved model conversation history is missing.")
             conversation = Conversation(folder, lock, metadata)
             if metadata["status"] == "running":
@@ -178,7 +179,7 @@ class SessionStore:
                 if self.folder(path.parent.name) != path.parent or path.is_symlink():
                     continue
                 row = json.loads(path.read_text())
-                if (row.get("thread_id") or row.get("mode") in {"cautious-professional", "cautious-professional-pending"}) and row.get("schema_version") == 1:
+                if (row.get("thread_id") or row.get("mode") in ASSESSMENT_STATES) and row.get("schema_version") == 1:
                     rows.append(row)
             except (ValueError, OSError):
                 continue

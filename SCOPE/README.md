@@ -5,7 +5,7 @@
 Use `/sentinel` → `/SCOPE — Edit scope restrictions` to create or edit
 `SCOPE/SCOPE.MD` inside the harness. **Save / Ctrl+S** saves; **Cancel / Esc**
 discards edits. Editing is available between tasks and model operations; saved
-rules apply to the next normal task. **Cautious & Professional Mode** assessments require a new
+rules apply to the next normal task. **Cautious & Professional Mode** and **Emergency Response Mode** require a new
 assessment after scope changes, so consent matches the exact policy. Mode setup
 shows the full scope at the start and again before confirmation. Saving does not
 turn Sentinel ON.
@@ -40,3 +40,10 @@ summary/code and recommend next steps before your execution approval. Other sent
 models are unavailable in this mode; failed reviews block execution. It cannot guarantee prevention
 or undo actions that have already executed. See [the user guide](../docs/usage.md#data-and-sentinel)
 for collection/upload controls and the limits of sentinel observations as training data.
+
+[**Emergency Response Mode**](../docs/modes.md#emergency-response-mode) also locks
+CyberSeek, but uses reactive observation while sequential actions continue without
+per-action approval. It keeps the approved scope snapshot and mandatory journal;
+an action may finish before Sentinel can stop it. Initial setup authorizes the
+listed network exceptions for that scope/window; new exceptions require a new
+assessment. Target identity verification and the locked sandbox still apply.

@@ -500,7 +500,7 @@ class CaptureProxy:
             return "No model response was received."
         last = self.events[-1]
         if last.get("review_error"):
-            return "Cautious mode paused: " + last["review_error"]
+            return "Assessment mode paused: " + last["review_error"]
         if error := last.get("transport_error"):
             if error == "ReadTimeout":
                 return (

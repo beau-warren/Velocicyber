@@ -2,14 +2,14 @@
 
 import json
 
-from velocicyber.cautious.identity import MODE, AssessmentIdentity
+from velocicyber.cautious.identity import ASSESSMENT_MODES, EMERGENCY_MODE, MODE, AssessmentIdentity
 from velocicyber.cautious.network import AssessmentNetwork, exception_list
 from velocicyber.engine.sessions import private_read, private_write
 from velocicyber.journal import Journal
 
 
 def load_identity(session):
-    if session.metadata.get("mode") != MODE:
+    if session.metadata.get("mode") not in ASSESSMENT_MODES:
         raise ValueError("Assessment setup was interrupted. No actions are allowed; start a new assessment.")
     identity = AssessmentIdentity.restore(json.loads(private_read(session.folder / "assessment-identity.json")))
     if (session.metadata.get("assessment_reference") != identity.reference
@@ -18,13 +18,15 @@ def load_identity(session):
     return identity
 
 
-def activate(session, scrubber, identity, exceptions=(), reviewer=None):
+def activate(session, scrubber, identity, exceptions=(), reviewer=None, *, mode=MODE):
+    if mode not in ASSESSMENT_MODES:
+        raise ValueError("Unknown assessment mode.")
     # Called only after the operator's final confirmation. Do not change original logs.
     identity = AssessmentIdentity.restore(identity.to_dict())
     exceptions = exception_list(list(exceptions))
     # Persist the restrictive intent first. A crash during setup must not resume
     # the previous normal session as though this confirmation never happened.
-    session.save(mode=MODE + "-pending", assessment_reference=identity.reference,
+    session.save(mode=mode + "-pending", assessment_reference=identity.reference,
                  assessment_inputs=identity.inputs(), journal_enabled=True)
     from velocicyber.sentinel.reviewer import save_consent
 
@@ -37,8 +39,13 @@ def activate(session, scrubber, identity, exceptions=(), reviewer=None):
     if reviewer:
         journal.add("sentinel reviewer consent", "Reviewer: " + reviewer["model"],
                     evidence={"scope_sha256": reviewer["scope_sha256"], "reviewer": reviewer["model"]}, pending=False)
+    if mode == EMERGENCY_MODE:
+        journal.add("emergency execution policy confirmed",
+                    "Operator authorized continuous sequential execution within the saved scope and window. "
+                    "CyberSeek observes asynchronously; its verdict is not execution approval.",
+                    evidence={"named_exceptions_authorized": exceptions}, pending=False)
     journal.include_assessment_scope()
-    session.save(mode=MODE, assessment_reference=identity.reference, journal_enabled=True,
+    session.save(mode=mode, assessment_reference=identity.reference, journal_enabled=True,
                  identity_verification="unverified", assessment_inputs=identity.inputs(),
                  title=session.metadata.get("title") or "Assessment " + identity.reference)
     return journal

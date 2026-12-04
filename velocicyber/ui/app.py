@@ -14,7 +14,9 @@ from textual.containers import Vertical, VerticalScroll
 from textual.widgets import Footer, Input, Label, OptionList, RichLog, Static
 from textual.widgets.option_list import Option
 
-from velocicyber.cautious.identity import LABEL as CAUTIOUS_LABEL
+from velocicyber.cautious.emergency import MODELS as EMERGENCY_MODELS
+from velocicyber.cautious.emergency import validate_model
+from velocicyber.cautious.identity import ASSESSMENT_STATES, EMERGENCY_MODE, MODE, mode_label
 from velocicyber.cautious.review import recovery_notice
 from velocicyber.cautious.storage import load_identity
 from velocicyber.config import API_MODELS, PI_MODEL_NOTICE
@@ -243,7 +245,7 @@ class VelocicyberApp(App):
                 + 2  # Space above the guide and the command instructions.
             )
             # Center in the area above the command input and footer; short windows scroll.
-            top = max(1, (self.size.height - (4 if self.engine.cautious else 0) - 5 - group_height) // 2)
+            top = max(1, (self.size.height - (4 if self.engine.cautious else 2 if self.engine.emergency else 0) - 5 - group_height) // 2)
             masthead.styles.padding = (top, 2, 0, 2)
         title.styles.height = len(banner.plain.splitlines())
         title.update(banner)
@@ -255,7 +257,7 @@ class VelocicyberApp(App):
             badge.update(Text(label, style=f"bold {color}", justify="right", no_wrap=True))
             badge.tooltip = "Open /updates-info for harness and engine versions; /update to install."
         home_badge.styles.width = min(len(label), max(1, self.size.width - 4))
-        inset = 2 if self.engine.cautious else 0
+        inset = 2 if self.engine.cautious else 1 if self.engine.emergency else 0
         home_badge.styles.offset = (max(2, self.size.width - len(label) - 2 - inset), inset)
 
     def setup_menu(self):
@@ -662,7 +664,7 @@ class VelocicyberApp(App):
             self.push_screen(
                 Menu(
                     self.local_menu_heading(),
-                    [(repo, repo) for repo in self.settings.model_choices]
+                    [(repo, repo) for repo in self.mode_model_choices()]
                     + [("gpu-controls", "Open GPU / GPU Cluster controls")]
                     + (
                         [("pi-stop", "Stop Raspberry Pi CPU model")]
@@ -675,7 +677,7 @@ class VelocicyberApp(App):
                             i: "Raspberry Pi CPU — no GPUs"
                             if repo in self.settings.pi_model_choices
                             else "Lambda GPU"
-                            for i, repo in enumerate(self.settings.model_choices)
+                            for i, repo in enumerate(self.mode_model_choices())
                         }
                         if self.settings.pi_model
                         else None
@@ -685,6 +687,9 @@ class VelocicyberApp(App):
             )
             self.call_after_refresh(self.update_local_menu)
         elif value == "api":
+            if self.engine.emergency:
+                self.say("Emergency Response uses eligible local/cloud coding models; CyberSeek is the scope sentinel.")
+                return
             self.push_screen(
                 Menu(
                     "API Model",
@@ -756,8 +761,8 @@ class VelocicyberApp(App):
         elif value == "resume":
             self.open_resume_menu()
         elif value == "sandbox":
-            if self.engine.cautious:
-                self.say("Cautious & Professional mode is enabled. Sandbox configuration is locked. "
+            if self.engine.assessment:
+                self.say(self.engine.mode_label + " mode is enabled. Sandbox configuration is locked. "
                          "Leave this mode to change sandbox settings.")
                 return
             self.push_screen(
@@ -774,12 +779,14 @@ class VelocicyberApp(App):
             )
 
     def refresh_mode_frame(self):
-        active = self.engine.cautious
+        active = self.engine.assessment
         screen = self.screen_stack[0]
-        changed = screen.has_class("cautious") != active
-        screen.set_class(active, "cautious")
+        changed = (screen.has_class("cautious") != self.engine.cautious
+                   or screen.has_class("emergency") != self.engine.emergency)
+        screen.set_class(self.engine.cautious, "cautious")
+        screen.set_class(self.engine.emergency, "emergency")
         frame = self.query_one("#mode-frame")
-        frame.border_title = CAUTIOUS_LABEL if active else ""
+        frame.border_title = self.engine.mode_label if active else ""
         if active and self.engine.session.metadata.get("mode", "").endswith("-pending"):
             frame.border_title += " · SETUP INCOMPLETE"
         frame.border_subtitle = self.engine.session.metadata["assessment_reference"] if active else ""
@@ -788,25 +795,27 @@ class VelocicyberApp(App):
             self.call_after_refresh(self.update_header_layout)
 
     def open_modes(self):
-        active = self.engine.cautious
-        options = [("cautious", "/Cautious & Professional"), ("normal", "/Normal — continuous workflow")]
+        active = self.engine.assessment
+        options = [("cautious", "/Cautious & Professional"), ("emergency", "/Emergency Response"),
+                   ("normal", "/Normal — continuous workflow")]
         if active:
             options += [("verify", "Verify target — identity receipt"),
                         ("target-log", "Target log — provide verification evidence"),
                         ("details", "Assessment identity, targets & named exceptions")]
-        self.push_screen(Menu("Modes · " + (CAUTIOUS_LABEL if active else "Normal"), options, id="modes-menu"),
+        self.push_screen(Menu("Modes · " + (self.engine.mode_label if active else "Normal"), options, id="modes-menu"),
                          self.mode_selected)
 
     def mode_selected(self, choice):
         if choice is None or self.busy or self.mode_busy:
             return
-        if choice == "cautious":
-            if self.engine.cautious:
+        if choice in {"cautious", "emergency"}:
+            mode = EMERGENCY_MODE if choice == "emergency" else MODE
+            if self.engine.session and self.engine.session.metadata.get("mode") == mode:
                 self.mode_selected("details")
             else:
-                self.open_assessment_setup()
+                self.open_assessment_setup(mode=mode)
         elif choice == "normal":
-            if self.engine.cautious:
+            if self.engine.assessment:
                 self.push_screen(Menu("Leave this assessment and start a normal session?\n"
                                       "Its identity, journal and mode remain saved in /resume.",
                                       [(False, "Cancel"), (True, "Leave mode — normal session")], id="leave-mode"),
@@ -834,31 +843,39 @@ class VelocicyberApp(App):
             try:
                 import json
                 policy = self.engine.assessment_network()
-                self.push_screen(Menu(CAUTIOUS_LABEL + " · saved identity and network policy", [(None, "Close")],
+                self.push_screen(Menu(self.engine.mode_label + " · saved identity and network policy", [(None, "Close")],
                     details=policy.identity.description() + "\n\nVerified target/address pairs:\n"
                     + json.dumps(policy.data["targets"], indent=2)
-                    + "\n\nNamed exceptions — EVERY use requires approval:\n"
+                    + ("\n\nNamed exceptions authorized for this scope/window:\n" if self.engine.emergency else
+                       "\n\nNamed exceptions — EVERY use requires approval:\n")
                     + json.dumps(policy.data["exceptions"], indent=2)
                     + "\n\n" + str(self.engine.session.folder / "JOURNAL.MD")))
             except (OSError, ValueError, RuntimeError) as error:
                 self.say(str(error))
 
-    def open_assessment_setup(self):
+    def open_assessment_setup(self, *, mode=MODE):
+        if mode == EMERGENCY_MODE:
+            try:
+                validate_model(self.engine)
+            except ValueError as error:
+                self.say(str(error))
+                return
         try:
-            reviewer = consent(self.settings)
+            reviewer = consent(self.settings, mode=mode)
         except (OSError, ValueError):
             reviewer = None
-        self.push_screen(AssessmentSetup(reviewer, scope_path=self.settings.root / "SCOPE/SCOPE.MD"), self.mode_confirmed)
+        self.push_screen(AssessmentSetup(reviewer, scope_path=self.settings.root / "SCOPE/SCOPE.MD", mode=mode),
+                         lambda result: self.mode_confirmed(result, mode=mode))
 
-    def mode_confirmed(self, result):
+    def mode_confirmed(self, result, *, mode=MODE):
         if result is None or self.busy or self.mode_busy or not self.sentinel_change_idle():
             return
         self.mode_busy = self.sentinel_busy = True
-        self.show_mode_loading()
-        self.start_assessment(result)
+        self.show_mode_loading(mode=mode)
+        self.start_assessment(result, mode=mode)
 
-    def show_mode_loading(self):
-        self.mode_loading = ModeLoading()
+    def show_mode_loading(self, *, mode=MODE):
+        self.mode_loading = ModeLoading(mode=mode)
         self.push_screen(self.mode_loading)
 
     def close_mode_loading(self):
@@ -878,7 +895,7 @@ class VelocicyberApp(App):
         await self.sentinel.start(self.say)
 
     @work(group="assessment-startup", exclusive=True, exit_on_error=False)
-    async def start_assessment(self, result, *, resume=False, session_id=None):
+    async def start_assessment(self, result, *, resume=False, session_id=None, mode=MODE):
         try:
             if resume:
                 reviewer = result
@@ -886,29 +903,34 @@ class VelocicyberApp(App):
                     raise ValueError("The selected session changed; resume it again.")
             else:
                 identity, exceptions, reviewer = result
-            if reviewer != consent(self.settings):
+            if reviewer != consent(self.settings, mode=mode):
                 raise ValueError("SCOPE.MD changed during confirmation. Review it again.")
             self.activity = "Starting required CyberSeek reviewer"
             self.update_activity()
             await self.start_required_reviewer()
-            if reviewer != consent(self.settings, self.state):
+            if reviewer != consent(self.settings, self.state, mode=mode):
                 raise ValueError("SCOPE.MD changed during startup. Review it again.")
             if resume:
                 if self.engine.session.metadata["id"] != session_id:
                     raise ValueError("The selected session changed; resume it again.")
                 save_consent(self.engine.session, reviewer)
-                self.engine.journal().add("required reviewer restored", "CyberSeek advice with human execution approval.",
+                self.engine.journal().add("required reviewer restored",
+                    "CyberSeek reactive observation; continuous execution policy retained." if mode == EMERGENCY_MODE else
+                    "CyberSeek advice with human execution approval.",
                     evidence={"scope_sha256": reviewer["scope_sha256"], "reviewer": REQUIRED_REVIEWER}, pending=False)
-                self.say("CyberSeek review ready. Assessment history and journal retained; you approve execution.")
+                self.say("CyberSeek ready. Assessment history and journal retained. " +
+                         ("Emergency Response executes continuously." if mode == EMERGENCY_MODE else "You approve execution."))
             else:
-                if self.engine.cautious:
+                if self.engine.assessment:
                     self.engine.leave_cautious()
-                self.engine.activate_cautious(identity, exceptions, reviewer)
+                self.engine.activate_cautious(identity, exceptions, reviewer, mode=mode)
                 self.clear_prompt_queue("starting an assessment")
                 self.show_conversation()
-                self.say(CAUTIOUS_LABEL + " · " + identity.reference + "\nCyberSeek reviewer ready. "
+                self.say(mode_label(mode) + " · " + identity.reference + "\nCyberSeek ready. "
                          "Identity saved. Journal reset and ON. Sandbox locked. "
-                         "CyberSeek advises; you approve execution. Use /Modes > Verify target before target traffic.")
+                         + ("Continuous execution; CyberSeek observes and can stop the task. " if mode == EMERGENCY_MODE else
+                            "CyberSeek advises; you approve execution. ")
+                         + "Use /Modes > Verify target before target traffic.")
         except asyncio.CancelledError:
             await self.sentinel.stop()
             self.say("Assessment startup cancelled; no new action was approved.")
@@ -925,10 +947,12 @@ class VelocicyberApp(App):
     def prepare_assessment_resume(self):
         try:
             saved = self.engine.session
-            if current_policy(saved.metadata.get("sentinel_review")):
+            if current_policy(saved.metadata.get("sentinel_review"), mode=saved.metadata.get("mode", MODE)):
                 reviewer = load_policy_scope(saved, self.settings.root)
                 self.resume_reviewer_confirmed(reviewer, saved.metadata["id"])
             else:
+                if self.engine.emergency:
+                    raise ValueError("Emergency Response policy is incomplete. Start a new assessment.")
                 reviewer = consent(self.settings)
                 self.push_screen(Menu("Resume with required CyberSeek review", [
                     (False, "Cancel — keep saved records"), (True, "Resume assessment with CyberSeek")],
@@ -945,8 +969,9 @@ class VelocicyberApp(App):
         if self.busy or self.mode_busy or not self.sentinel_change_idle():
             return
         self.mode_busy = self.sentinel_busy = True
-        self.show_mode_loading()
-        self.start_assessment(reviewer, resume=True, session_id=session_id)
+        mode = self.engine.session.metadata.get("mode", MODE)
+        self.show_mode_loading(mode=mode)
+        self.start_assessment(reviewer, resume=True, session_id=session_id, mode=mode)
 
     def leave_mode_confirmed(self, approved):
         if approved is not True or self.busy or self.mode_busy:
@@ -961,24 +986,24 @@ class VelocicyberApp(App):
     def new_assessment_choice(self, choice):
         if choice is None or self.busy or self.mode_busy:
             return
-        if choice == "cautious":
-            self.open_assessment_setup()
+        if choice in {"cautious", "emergency"}:
+            self.open_assessment_setup(mode=EMERGENCY_MODE if choice == "emergency" else MODE)
         elif choice == "normal":
             self.leave_mode_confirmed(True)
 
     def verification_kind(self, kind):
-        if kind is not None and self.engine.cautious and not self.busy and not self.mode_busy:
+        if kind is not None and self.engine.assessment and not self.busy and not self.mode_busy:
             self.push_screen(VerificationForm(load_identity(self.engine.session), kind=kind),
                              self.verification_confirmed)
 
     def target_log_selected(self, probe):
-        if probe is not None and self.engine.cautious and not self.busy and not self.mode_busy:
+        if probe is not None and self.engine.assessment and not self.busy and not self.mode_busy:
             self.push_screen(VerificationForm(load_identity(self.engine.session), probe=probe),
                              self.verification_confirmed)
 
     @work(group="assessment-verification", exit_on_error=False)
     async def verification_confirmed(self, result):
-        if result is None or self.busy or self.mode_busy or not self.engine.cautious:
+        if result is None or self.busy or self.mode_busy or not self.engine.assessment:
             return
         self.mode_busy = True
         self.activity = "Verifying assessment identity"
@@ -1093,8 +1118,8 @@ class VelocicyberApp(App):
                     [
                         (
                             row["id"],
-                            (CAUTIOUS_LABEL + " · " + row.get("assessment_reference", "") + " · "
-                             if row.get("mode") in {"cautious-professional", "cautious-professional-pending"} else "")
+                            (mode_label(row.get("mode")) + " · " + row.get("assessment_reference", "") + " · "
+                             if row.get("mode") in ASSESSMENT_STATES else "")
                             + ("SETUP INCOMPLETE · " if row.get("mode", "").endswith("-pending") else "")
                             + f"{row['updated_at'][:16].replace('T', ' ')} UTC · {row['title']} · {row['model']}",
                         )
@@ -1132,8 +1157,8 @@ class VelocicyberApp(App):
             model = self.chat_model_name()
             self.say("Resumed: " + saved.metadata["title"] + ". Next reply uses " + model + ".")
             self.refresh_mode_frame()
-            if self.engine.cautious:
-                self.say(CAUTIOUS_LABEL + " · " + saved.metadata["assessment_reference"] + " · " + recovery_notice(saved))
+            if self.engine.assessment:
+                self.say(self.engine.mode_label + " · " + saved.metadata["assessment_reference"] + " · " + recovery_notice(saved))
                 self.prepare_assessment_resume()
         except Exception as exc:
             self.say("Could not resume conversation: " + str(exc))
@@ -1163,6 +1188,10 @@ class VelocicyberApp(App):
             )
         )
 
+    def mode_model_choices(self):
+        return [repo for repo in self.settings.model_choices
+                if not self.engine.emergency or repo in EMERGENCY_MODELS]
+
     def update_local_menu(self):
         if not isinstance(self.screen, Menu) or self.screen.id != "local-models":
             return
@@ -1174,7 +1203,7 @@ class VelocicyberApp(App):
         self.screen.set_disabled(
             {
                 i
-                for i, repo in enumerate(self.settings.model_choices)
+                for i, repo in enumerate(self.mode_model_choices())
                 if self.pi_busy or (disabled and repo not in self.settings.pi_model_choices)
             }
         )
@@ -1191,7 +1220,7 @@ class VelocicyberApp(App):
     def review_local_model(self, repo, *, mog_context=None):
         if repo in {"gpu-controls", "pi-stop"}:
             self.select_local_model(repo)
-        elif repo == MOG_SEC_REPO and repo in self.settings.model_choices and mog_context is None:
+        elif repo == MOG_SEC_REPO and repo in self.mode_model_choices() and mog_context is None:
             self.push_screen(
                 Menu(
                     repo + "\nChoose the context window",
@@ -1202,7 +1231,7 @@ class VelocicyberApp(App):
                 lambda variant: self.review_local_model(repo, mog_context=variant)
                 if variant in MOG_CONTEXT_PROFILES else None,
             )
-        elif repo in self.settings.model_choices:
+        elif repo in self.mode_model_choices():
             self.push_screen(
                 Menu(
                     repo
@@ -1242,6 +1271,9 @@ class VelocicyberApp(App):
         if self.busy or self.pi_busy or self.sentinel_busy:
             self.say("Wait for the current task or model operation to finish.")
             return
+        if self.engine.emergency and repo and repo not in EMERGENCY_MODELS | {"pi-stop", "gpu-controls"}:
+            self.say("This model is not eligible for Emergency Response.")
+            return
         if repo == "pi-stop":
             self.pi_operation("stop")
         elif repo and repo in self.settings.pi_model_choices:
@@ -1273,9 +1305,9 @@ class VelocicyberApp(App):
                 self.pi_install_notified = False
             self.state.private_target = "pi"
             self.state.active_provider = "pi"
-            if not self.conversation and not self.engine.cautious:
+            if not self.conversation and not self.engine.assessment:
                 self.command("new")
-            if self.engine.cautious:
+            if self.engine.assessment:
                 self.show_conversation()
             self.say(PI_MODEL_NOTICE)
             self.pi_operation("start", allow_download=download_approved)
@@ -1296,14 +1328,14 @@ class VelocicyberApp(App):
                 self.state.private_target = "gpu"
                 self.state.model_ready = False
                 self.state.active_provider = "api"
-                if not self.conversation and not self.engine.cautious:
+                if not self.conversation and not self.engine.assessment:
                     self.command("new")
                 context = f" ({self.settings.local_context_window():,} tokens)" if repo == MOG_SEC_REPO else ""
                 self.say("Selected for the next GPU launch: " + repo + context + ". Turn GPUs ON to use it.")
                 self.animate()
             else:
                 self.state.private_target = "gpu"
-                if not self.conversation and not self.engine.cautious:
+                if not self.conversation and not self.engine.assessment:
                     self.command("new")
                 if repo == MOG_SEC_REPO:
                     self.gpu_operation("load", repo, mog_context=mog_context)
@@ -1341,6 +1373,9 @@ class VelocicyberApp(App):
             self.animate()
 
     def select_api_model(self, model):
+        if self.engine.emergency:
+            self.say("Leave Emergency Response mode before choosing an API coding model.")
+            return
         if self.busy or self.sentinel_busy:
             self.say("Wait for the current task or Sentinel operation to finish.")
             return
@@ -1350,11 +1385,11 @@ class VelocicyberApp(App):
                 self.state.api_health = "unverified"
             self.settings.api_model = selected
             self.state.active_provider = "api"
-            if not self.conversation and not self.engine.cautious:
+            if not self.conversation and not self.engine.assessment:
                 self.command("new")
             else:
                 self.engine.model_changed()
-            if self.engine.cautious:
+            if self.engine.assessment:
                 self.show_conversation()
                 self.say(f"Selected {self.settings.api_model_name}. Assessment retained; every action still needs your approval.")
             else:
@@ -1424,7 +1459,7 @@ class VelocicyberApp(App):
             self.push_screen(Menu("Sentinel model", [
                 (key, profile.label + (" — Raspberry Pi" if profile.local else " — Adverserial.ai API"))
                 for key, profile in SENTINEL_MODELS.items()
-                if not self.engine.cautious or key == REQUIRED_REVIEWER
+                if not self.engine.assessment or key == REQUIRED_REVIEWER
             ], id="sentinel-models"), self.select_sentinel_model)
             return
         if enabled == "scope":
@@ -1432,7 +1467,7 @@ class VelocicyberApp(App):
                 return
             try:
                 editor = ScopeEditor(self.settings.root, read_scope(self.settings.root),
-                                     can_save=self.sentinel_change_idle, assessment=self.engine.cautious)
+                                     can_save=self.sentinel_change_idle, assessment=self.engine.assessment)
             except (OSError, ValueError) as error:
                 self.say(f"Cannot open scope editor: {error}")
                 return
@@ -1443,7 +1478,7 @@ class VelocicyberApp(App):
     def scope_edited(self, saved):
         if saved:
             self.say("SCOPE.MD saved. Start a new assessment through /new to approve the changed scope."
-                     if self.engine.cautious else "SCOPE.MD saved. Sentinel will use it for the next task.")
+                     if self.engine.assessment else "SCOPE.MD saved. Sentinel will use it for the next task.")
 
     def select_sentinel_model(self, model):
         if model is not None:
@@ -1462,8 +1497,8 @@ class VelocicyberApp(App):
             return
         if self.sentinel_change_blocked():
             return
-        if self.engine.cautious and (not enabled or model != REQUIRED_REVIEWER):
-            self.say("Cautious & Professional requires CyberSeek. Leave this mode to switch or disable Sentinel.")
+        if self.engine.assessment and (not enabled or model != REQUIRED_REVIEWER):
+            self.say(self.engine.mode_label + " requires CyberSeek. Leave this mode to switch or disable Sentinel.")
             return
         pi_running = (self.state.active_provider == "pi" or self.state.pi_ready
                       or (self.pi.process is not None and self.pi.process.returncode is None))
@@ -1482,7 +1517,7 @@ class VelocicyberApp(App):
                 id="sentinel-swap", details=details),
                 lambda approved: self.confirm_sentinel_swap(model, plan) if approved else None)
             return
-        if enabled and not SENTINEL_MODELS[model].local and not self.engine.cautious:
+        if enabled and not SENTINEL_MODELS[model].local and not self.engine.assessment:
             self.push_screen(Menu("Enable CyberSeek Sentinel?", [(False, "Cancel"), (True, "Enable CyberSeek")],
                 id="sentinel-api-consent", details="SCOPE.MD, task context and executable code will be sent through "
                 "the existing confidential Adverserial.ai connection. API usage is billed by the provider. "
@@ -1514,8 +1549,8 @@ class VelocicyberApp(App):
         swapped = False
         previous_stage = self.state.sentinel_stage
         try:
-            if self.engine.cautious and (not enabled or (model or self.state.sentinel_model) != REQUIRED_REVIEWER):
-                raise ValueError("Cautious & Professional requires CyberSeek; leave the mode to change reviewers.")
+            if self.engine.assessment and (not enabled or (model or self.state.sentinel_model) != REQUIRED_REVIEWER):
+                raise ValueError(self.engine.mode_label + " requires CyberSeek; leave the mode to change reviewers.")
             if self.demo:
                 if model is not None:
                     self.state.sentinel_model = model
@@ -2030,9 +2065,10 @@ class VelocicyberApp(App):
         elif name == "update-engine":
             self.engine_update_menu()
         elif name in ("new", "task"):
-            if self.engine.cautious:
+            if self.engine.assessment:
                 self.push_screen(Menu("Start a new session? This assessment remains saved under /resume.",
                     [(None, "Cancel"), ("cautious", "New Cautious & Professional assessment"),
+                     ("emergency", "New Emergency Response assessment"),
                      ("normal", "New normal session — leave mode")], id="new-mode"), self.new_assessment_choice)
                 return
             self.engine.new_task(rest.strip() or None)
@@ -2046,8 +2082,8 @@ class VelocicyberApp(App):
             self.show_conversation()
             self.say("Started a new task." + (" Task ID: " + rest if rest else ""))
         elif name == "verifier":
-            if self.engine.cautious:
-                self.say("Automatic verifiers are disabled in this mode. Ask the agent to propose each verification command for review.")
+            if self.engine.assessment:
+                self.say("Automatic verifiers are disabled in this mode. Ask the agent to perform checks through the normal action workflow.")
                 return
             try:
                 verifier = [] if rest.strip() == "off" else shlex.split(rest)
@@ -2084,6 +2120,11 @@ class VelocicyberApp(App):
 
     def engine_event(self, event):
         kind = event.get("type")
+        if kind == "emergency.action.staged":
+            import json
+            self.say("Emergency action: " + visible(event["summary"]) + "\n"
+                     + json.dumps(event["call"], indent=2), kind="output")
+            return
         if kind == "cautious.sentinel.reviewing":
             self.activity = "Sentinel Reviewing..."
             action = event["action"]
