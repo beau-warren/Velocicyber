@@ -1,20 +1,35 @@
-<a name="cautious--professional"></a>
-
-<a name="cautious--professional-mode"></a>
-
 <a name="assessment-modes"></a>
 
 # ![Assessment modes](../assets/docs/headings/h1-assessment-modes.svg)
 
-Choose **Cautious & Professional Mode** from `/Modes` for an assessment that needs
-operator review before execution and a persistent activity record. Choose
-**Emergency Response Mode** for continuous sequential execution with a reactive
-scope sentinel and the same identity, isolation and recordkeeping requirements.
+Choose a mode from `/Modes` to match the pace and oversight your assessment needs:
+
+- [**Emergency Response Mode**](#emergency-response-mode): fast, continuous action with scope monitoring, enforced safeguards and a mandatory journal.
+- [**Cautious & Professional Mode**](#cautious--professional-mode): CyberSeek advice and your approval before each action, with a persistent assessment record.
+
 Normal mode keeps the existing workflow.
 
 <a name="emergency-response-mode"></a>
 
 ## ![Emergency Response Mode](../assets/docs/headings/h2-emergency-response-mode.svg)
+
+Use **Emergency Response Mode** during a live incident when **speed, safeguards
+and a clear record of actions** all matter. A single neon-pink frame identifies
+the mode.
+
+<a name="fast-incident-response"></a>
+
+### ![Fast incident response](../assets/docs/headings/h3-fast-incident-response.svg)
+
+The coding model explains each executable, runs one at a time, checks its result,
+and continues **without pausing for per-action approval**. CyberSeek monitors
+executable actions asynchronously against the approved `SCOPE.MD` and can stop
+a task that appears out of scope. Missing, failed or overloaded observation
+stops the run instead of silently disabling Sentinel.
+
+An action may complete before a verdict; stopping cannot undo it. CyberSeek is a
+reactive scope keeper, not an automatic execution approver. The operator supplies
+clarification when required facts or authorization are missing.
 
 Select an eligible coding model first, then `/Modes → Emergency Response`.
 Eligible choices are **MOG** (both context profiles), **Cyber-Frost-35B**, **SAGE**,
@@ -23,47 +38,60 @@ Eligible choices are **MOG** (both context profiles), **Cyber-Frost-35B**, **SAG
 remain those in [model details](models.md); inclusion does not guarantee low latency.
 API coding models are unavailable in this mode; CyberSeek is the scope sentinel.
 
-Setup suggests `SEC-YYYYMMDD` from the **current UTC date** and the **current UTC
-start time**. Both are editable. Enter the authorized end time, company, contact,
-source IPs and environment; these are never inferred from a previous assessment.
-Review the complete scope and identity before confirming. The date-based reference
-can repeat for multiple assessments that day; each saved session has its own ID.
+<a name="safeguards"></a>
 
-After confirmation, a single neon-pink frame identifies the mode. The coding model
-supplies a short purpose and one full executable at a time, receives its result,
-and continues **without per-action approval**. CyberSeek observes executable actions
-asynchronously and can stop the task. It is not an automatic execution approver.
-An action may complete before a verdict; stopping cannot undo it. Missing, failed
-or overloaded observation stops the run instead of silently disabling Sentinel.
-Ask the operator when required facts or authorization are missing.
+### ![Safeguards](../assets/docs/headings/h3-safeguards.svg)
 
-The sandbox stays closed and locked. Identity headers, UTC window and target
-verification below still apply. `/Modes → Verify target` remains an operator step;
-ordinary HTTP traffic cannot reach an unverified origin/IP. Already verified
-requests proceed through the broker without another approval prompt. Confirming
-the initial named-exception list authorizes repeated use of those exact endpoints
-and purposes within the scope/window, with each use recorded. New exceptions cannot
-be added during automatic execution: start a new assessment to authorize them.
-Direct DNS/SSH/raw TCP remain blocked outside those brokered exceptions.
+Confirm the authorized scope, assessment identity, UTC window and named network
+exceptions before starting. The filesystem and network sandbox remain closed
+and locked. Identity headers and the authorization window stay enforced.
 
-The journal is mandatory and records purposes, exact-call references, results,
-identity, approved scope and the operator's continuous-execution policy. Journal
-OFF/CLEAR, alternate sentinels and Sentinel OFF are locked. Existing collection and
-upload permissions cover the separate sentinel records; journals remain local.
+[Target identity verification](#verify-before-assessment-traffic) remains an operator
+step through `/Modes → Verify target`. Ordinary HTTP traffic cannot reach an
+unverified origin/IP. Already verified requests proceed through the broker without
+another approval prompt. The initial named-exception list authorizes repeated use
+of those exact endpoints and purposes within the scope/window, with each use
+recorded. New exceptions require a new assessment. Direct DNS/SSH/raw TCP remain
+blocked outside those brokered exceptions.
+
+CyberSeek remains locked as the sentinel; Sentinel OFF is unavailable. Esc/Ctrl+X
+stops work. Scope or authorization-window changes require a new assessment.
+
+<a name="journal-and-recovery"></a>
+
+### ![Journal and recovery](../assets/docs/headings/h3-journal-and-recovery.svg)
+
+The mandatory journal records action purposes, exact-call references, results,
+assessment identity, approved scope and the operator's continuous-execution policy.
+Journal OFF/CLEAR are locked. Records are written as work progresses; a journal
+write failure stops execution. Existing collection/upload permissions cover the
+separate sentinel records; journals remain local.
+
 `/resume` labels the mode and assessment reference, restores records and starts
-CyberSeek. It never replays an interrupted command; inspect actual effects before
-continuing. Scope or window changes require a new assessment. Esc/Ctrl+X stops work.
+CyberSeek. It never replays an interrupted command: inspect actual effects before
+continuing. See [record locations and retention](#records-and-recovery) for the
+session files shared by both assessment modes.
 
 CyberSeek remains subject to [Adverserial's terms](https://adverserial.ai/terms),
-which describe it as an assistant, not an emergency-response system. This mode
-name is a harness workflow, not a provider endorsement or a replacement for an
-incident responder's judgment. The following detailed per-action review instructions
-apply to **Cautious & Professional Mode**; shared identity, verification and
-recordkeeping controls also apply to **Emergency Response Mode**.
+which describe it as an assistant, not an emergency-response system. The mode is
+a harness workflow, not a provider endorsement or a replacement for an incident
+responder's judgment.
+
+<a name="cautious--professional"></a>
+
+<a name="cautious--professional-mode"></a>
+
+## ![Cautious & Professional Mode](../assets/docs/headings/h2-cautious--professional-mode.svg)
+
+Use **Cautious & Professional Mode** for assessments where you want to understand
+and approve every action before it executes. CyberSeek reviews the proposed
+summary and code, explains its recommendation, and leaves the execution decision
+to you. The mode keeps a mandatory journal and a locked sandbox, with a blue,
+pink and green frame identifying the assessment.
 
 <a name="start-an-assessment"></a>
 
-## ![Start an assessment](../assets/docs/headings/h2-start-an-assessment.svg)
+### ![Start an assessment](../assets/docs/headings/h3-start-an-assessment.svg)
 
 Review the complete `SCOPE/SCOPE.MD` contents shown at the start of setup and again
 on the confirmation screen. The file path is displayed; cancel and use
@@ -108,7 +136,7 @@ two terminal cells on each edge.
 
 <a name="required-cyberseek-reviewer"></a>
 
-## ![Required CyberSeek reviewer](../assets/docs/headings/h2-required-cyberseek-reviewer.svg)
+### ![Required CyberSeek reviewer](../assets/docs/headings/h3-required-cyberseek-reviewer.svg)
 
 **Cautious & Professional Mode** automatically assigns and starts **CyberSeek** when you
 confirm the mode. There is no YES/NO reviewer toggle. Supply a valid
@@ -160,7 +188,7 @@ or changing external systems.
 
 <a name="review-each-action"></a>
 
-## ![Review each action](../assets/docs/headings/h2-review-each-action.svg)
+### ![Review each action](../assets/docs/headings/h3-review-each-action.svg)
 
 The model must provide a short purpose beside one complete tool invocation.
 The review screen shows that explanation, the exact arguments and a digest.
@@ -189,7 +217,7 @@ session. Existing assessments remain available through `/resume`.
 
 <a name="verify-before-assessment-traffic"></a>
 
-## ![Verify before assessment traffic](../assets/docs/headings/h2-verify-before-assessment-traffic.svg)
+### ![Verify before assessment traffic](../assets/docs/headings/h3-verify-before-assessment-traffic.svg)
 
 Direct agent networking is isolated; an inherited socket filter also blocks host
 Unix sockets and other socket families outside IPv4/IPv6. This mode requires Linux
@@ -237,7 +265,7 @@ attestation or proof of authorization to test.
 
 <a name="named-exceptions"></a>
 
-## ![Named exceptions](../assets/docs/headings/h2-named-exceptions.svg)
+### ![Named exceptions](../assets/docs/headings/h3-named-exceptions.svg)
 
 DNS, SSH and raw TCP are blocked by default. A saved name describes a use case;
 **it never grants reusable permission**. When the agent requests an exception,
@@ -264,7 +292,7 @@ There is no general “open networking” switch within this mode.
 
 <a name="records-and-recovery"></a>
 
-## ![Records and recovery](../assets/docs/headings/h2-records-and-recovery.svg)
+### ![Records and recovery](../assets/docs/headings/h3-records-and-recovery.svg)
 
 `/resume` identifies **Cautious & Professional Mode** sessions by the mode name and
 assessment reference (`SEC-YYYYMMDD`), including assessments saved before the first
