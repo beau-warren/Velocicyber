@@ -335,3 +335,41 @@ async def test_disallowed_model_on_resumed_assessment_never_reaches_inference(em
     with pytest.raises(ValueError, match="eligible local/cloud"):
         await emergency.run("Continue the assessment")
     assert emergency.emergency and emergency.state.journal_enabled
+
+
+async def test_async_journal_failure_schedules_stop_and_blocks_further_release(emergency, monkeypatch):
+    stopped = []
+    async def stop():
+        stopped.append(True)
+    def failed(_):
+        raise OSError("Fixture journal disk failure")
+    monkeypatch.setattr(emergency, "cancel", stop)
+    monkeypatch.setattr(emergency.journal(), "observe", failed)
+    emergency.running = True
+    try:
+        with pytest.raises(RuntimeError, match="journal failed"):
+            emergency.journal_event({"type": "provider.tool_call"}, lambda _: None)
+        await emergency._journal_failure_stop
+        assert stopped == [True]
+        with pytest.raises(RuntimeError):
+            emergency.validate_emergency_release()
+    finally:
+        emergency.running = False
+        emergency._journal_failure_stop = None
+
+
+async def test_cancel_kills_process_even_when_pending_action_audit_fails(emergency, monkeypatch):
+    gate = make_gate(emergency, [])
+    gate.stage(call(), request())
+    emergency.review_gate = gate
+    def failed(*_, **__):
+        raise OSError("Fixture audit disk failure")
+    stopped = []
+    async def stop_process(process):
+        stopped.append(process)
+        return True
+    monkeypatch.setattr(gate, "append", failed)
+    monkeypatch.setattr("velocicyber.engine.runner.stop_process_tree", stop_process)
+    with pytest.raises(OSError, match="disk failure"):
+        await emergency.cancel()
+    assert stopped == [emergency.process] and gate.closed and gate.pending is None

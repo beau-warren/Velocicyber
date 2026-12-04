@@ -76,6 +76,7 @@ class Engine:
         self.review_gate = None
         self._sentinel_reviewer = None
         self._cautious_runtime = None
+        self._journal_failure_stop = None
 
     @property
     def cautious(self):
@@ -110,7 +111,7 @@ class Engine:
         return session
 
     def validate_emergency_release(self):
-        if not self.emergency or self.state.sandbox_open or not self.state.journal_enabled:
+        if not self.emergency or self.state.sandbox_open or not self.state.journal_enabled or self._journal_failed:
             raise RuntimeError("Emergency Response requires its saved policy, locked sandbox and active journal.")
         load_identity(self.session).check_window()
         restore_consent(self)
@@ -328,6 +329,10 @@ class Engine:
         except (OSError, ValueError) as exc:
             self._journal_failed = True
             if self.assessment:
+                # Provider progress callbacks run on the UI/event loop. Raising
+                # there alone would leave a long-running command alive.
+                if self.running and self._journal_failure_stop is None:
+                    self._journal_failure_stop = asyncio.create_task(self.cancel())
                 raise RuntimeError("Assessment journal failed; execution must stop.") from exc
             on_event({"type": "journal.notice", "message":
                       "Journal recording failed; session logs remain separate. "
@@ -341,6 +346,10 @@ class Engine:
         except (OSError, ValueError) as exc:
             self._journal_failed = True
             if self.assessment:
+                # Provider progress callbacks run on the UI/event loop. Raising
+                # there alone would leave a long-running command alive.
+                if self.running and self._journal_failure_stop is None:
+                    self._journal_failure_stop = asyncio.create_task(self.cancel())
                 raise RuntimeError("Assessment journal failed; execution must stop.") from exc
             on_event({"type": "journal.notice", "message":
                       "Journal write failed: " + self.scrubber.text(str(exc))})
@@ -630,6 +639,9 @@ class Engine:
                 self.journal_note("blocked before execution", self.scrubber.text(str(exc)), on_event)
             raise
         finally:
+            if self._journal_failure_stop is not None:
+                await asyncio.gather(self._journal_failure_stop, return_exceptions=True)
+                self._journal_failure_stop = None
             if self._sentinel_reviewer:
                 await self._sentinel_reviewer.close()
                 self._sentinel_reviewer = None
@@ -983,14 +995,21 @@ class Engine:
     async def cancel(self):
         if self._sentinel_reviewer:
             self._sentinel_reviewer.cancel()
-        if self.review_gate:
-            self.review_gate.close()
-        if self._cautious_runtime:
-            self._cautious_runtime.cancel()
-        self._journal_cancelled = True
-        if self._journal_summary:
-            self._journal_summary.cancel()
-        return await stop_process_tree(self.process)
+        try:
+            if self.review_gate:
+                self.review_gate.close()
+        finally:
+            # A failed audit write while closing a pending gate must not prevent
+            # the stop request from reaching the broker and running process tree.
+            try:
+                if self._cautious_runtime:
+                    self._cautious_runtime.cancel()
+            finally:
+                self._journal_cancelled = True
+                if self._journal_summary:
+                    self._journal_summary.cancel()
+                stopped = await stop_process_tree(self.process)
+        return stopped
 
     def close(self):
         if self._sentinel_reviewer:
