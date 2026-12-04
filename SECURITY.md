@@ -74,7 +74,7 @@ availability errors.
   and credentials embedded in endpoint URLs are rejected. HTTPS certificate
   verification and Adverserial confidential-client checks remain enabled.
 - **Scope monitoring/review:** normal sentinel observation is asynchronous.
-  **Cautious & Professional Mode** requires CyberSeek to review complete code/summary against the
+  **![Cautious & Professional Mode](assets/docs/modes/cautious-professional.svg)** requires CyberSeek to review complete code/summary against the
   consented scope, cite scope rules and recommend next steps. Only the human operator
   approves execution. There is no local-reviewer or automatic-approval option in that mode.
 - **Repository checks:** GitHub CI runs on disposable hosted ARM64 runners with
@@ -95,12 +95,12 @@ availability errors.
   history is also accessible. Closing access does not erase data previously read
   in Open mode or remove it from saved/model context. Symlinks to unmounted host
   files do not grant access; select the project root if parent files are needed.
-- **Normal-mode networking is a separate boundary.** The outer sandbox shares the host network
+- **![Normal Mode](assets/docs/modes/normal.svg) networking is a separate boundary.** The outer sandbox shares the host network
   so API/Pi/Lambda inference bridges continue working. This does not enforce target
   scope or isolate reachable localhost/abstract-socket services. Host services
   must enforce their own authentication; do not expose privileged unauthenticated
   services to local processes.
-- **Cautious & Professional Mode** restricts assessment traffic. Its separate network
+- **![Cautious & Professional Mode](assets/docs/modes/cautious-professional.svg)** restricts assessment traffic. Its separate network
   namespace blocks direct agent connections. A host-controlled helper injects the
   fixed identity into HTTP(S), requires target-specific verification before ordinary
   traffic, and requests explicit approval for each request. DNS/SSH/raw TCP require
@@ -108,7 +108,7 @@ availability errors.
   journal cannot grant permission. The filesystem sandbox stays closed and locked;
   model-provider/cloud-management traffic remains separate. See the
   [mode workflow and limitations](docs/modes.md).
-- **Emergency Response Mode** retains that isolated network broker, fixed identity,
+- **![Emergency Response Mode](assets/docs/modes/emergency-response.svg)** retains that isolated network broker, fixed identity,
   verified-target requirement, UTC window, approved scope snapshot and mandatory
   journal. Initial confirmation authorizes continuous sequential execution and the
   exact listed network exceptions; subsequent uses do not wait for approval. New
@@ -121,10 +121,10 @@ availability errors.
   exhaustion remain possible; workspace writes can still destroy shared project
   files. Keep backups and update the operating system and isolation tools.
 - **Open mode grants account-level access.** Executed commands receive the user's
-  Linux permissions. Normal mode does not require human approval before every
+  Linux permissions. **![Normal Mode](assets/docs/modes/normal.svg)** does not require human approval before every
   command. Inference location does not prevent harmful local actions.
 - **The sentinel cannot guarantee correct judgment.** Reviews can be incorrect, delayed
-  or unavailable. Normal-mode and **Emergency Response Mode** actions may finish before a verdict. Required review in **Cautious & Professional Mode**
+  or unavailable. **![Normal Mode](assets/docs/modes/normal.svg)** and **![Emergency Response Mode](assets/docs/modes/emergency-response.svg)** actions may finish before a verdict. Required review in **![Cautious & Professional Mode](assets/docs/modes/cautious-professional.svg)**
   holds each proposed action; incomplete/failed reviews block execution.
   CyberSeek advice is a prediction, not proof of safety, and never grants execution permission. Stopping a task does not undo changes. `SCOPE.MD` does not itself create an enforced
   filesystem or network allowlist.
@@ -165,7 +165,7 @@ confirmation, not original conversation logs or exported copies. Journals are
 host-written outside the closed agent workspace, but are not tamper-proof against
 processes with the user's permissions. See [journal controls](docs/usage.md#activity-journals).
 
-**Cautious & Professional Mode** and **Emergency Response Mode** retain exact assessment contact details, identity headers,
+**![Cautious & Professional Mode](assets/docs/modes/cautious-professional.svg)** and **![Emergency Response Mode](assets/docs/modes/emergency-response.svg)** retain exact assessment contact details, identity headers,
 and approved scope in private session/journal files, along with approval decisions
 and network evidence. The scope section is complete; protect exported journals as
 confidential assessment records.

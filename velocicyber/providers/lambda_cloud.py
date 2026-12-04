@@ -673,8 +673,12 @@ class GPUManager:
         if self.state.gpu_status != GPUStatus.RUNNING:
             raise RuntimeError("Wait for the GPU instance to be active before loading the model.")
         download_policy = self.settings.download_policy()
-        spec = self.spec or await asyncio.to_thread(self.inspect_model)
-        if spec.repo != self.settings.local_model:
+        # A user can stage a different model/context while the instance boots.
+        # Reuse inspected metadata only when BOTH selections still match.
+        profile = self.settings.gpu_profile()
+        spec = self.spec
+        if (spec is None or spec.repo != self.settings.local_model
+                or spec.profile_variant != (profile.variant if profile else "")):
             spec = await asyncio.to_thread(self.inspect_model)
         if spec.required_gib > self.state.total_vram_gib:
             raise ValueError(

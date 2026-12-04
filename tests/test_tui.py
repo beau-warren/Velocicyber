@@ -1280,6 +1280,13 @@ async def test_failed_startup_refresh_leaves_models_visible(settings, monkeypatc
         assert isinstance(app.screen, Menu)
         assert app.screen.query_one(OptionList).get_option("choice-0").disabled
         assert calls == ["refresh"]
+        assert app.gpu_status_unknown
+        # A later successful status check permits staging on the tracked booting GPU.
+        monkeypatch.setattr(app.gpu, "refresh", lambda: "booting")
+        await app.gpu_operation("refresh").wait()
+        await pilot.pause()
+        assert not app.gpu_status_unknown
+        assert not app.screen.query_one(OptionList).get_option("choice-0").disabled
 
 
 @pytest.mark.parametrize("query,model,name", [

@@ -4,16 +4,16 @@
 
 Choose a mode from `/Modes` to match the pace and oversight your assessment needs:
 
-- [**Emergency Response Mode**](#emergency-response-mode): fast, continuous action with scope monitoring, enforced safeguards and a mandatory journal.
-- [**Cautious & Professional Mode**](#cautious--professional-mode): CyberSeek advice and your approval before each action, with a persistent assessment record.
+- [**![Emergency Response Mode](../assets/docs/modes/emergency-response.svg)**](#emergency-response-mode): fast, continuous action with scope monitoring, enforced safeguards and a mandatory journal.
+- [**![Cautious & Professional Mode](../assets/docs/modes/cautious-professional.svg)**](#cautious--professional-mode): CyberSeek advice and your approval before each action, with a persistent assessment record.
 
-Normal mode keeps the existing workflow.
+**![Normal Mode](../assets/docs/modes/normal.svg)** keeps the existing workflow.
 
 <a name="emergency-response-mode"></a>
 
 ## ![Emergency Response Mode](../assets/docs/headings/h2-emergency-response-mode.svg)
 
-Use **Emergency Response Mode** during a live incident when **speed, safeguards
+Use **![Emergency Response Mode](../assets/docs/modes/emergency-response.svg)** during a live incident when **speed, safeguards
 and a clear record of actions** all matter. A single neon-pink frame identifies
 the mode.
 
@@ -37,7 +37,7 @@ and **Ergo**, all served on Lambda GPUs. These are reviewed MoE choices plus
 **MOG, an explicit dense-model exception**. Hardware requirements and loading times
 remain those in [model details](models.md); inclusion does not guarantee low latency.
 Pi CPU and API coding models are unavailable in this mode; CyberSeek is the scope
-sentinel. Pi Qwen remains available in Normal and **Cautious & Professional Mode**.
+sentinel. Pi Qwen remains available in **![Normal Mode](../assets/docs/modes/normal.svg)** and **![Cautious & Professional Mode](../assets/docs/modes/cautious-professional.svg)**.
 
 <a name="safeguards"></a>
 
@@ -84,7 +84,7 @@ responder's judgment.
 
 ## ![Cautious & Professional Mode](../assets/docs/headings/h2-cautious--professional-mode.svg)
 
-Use **Cautious & Professional Mode** for assessments where you want to understand
+Use **![Cautious & Professional Mode](../assets/docs/modes/cautious-professional.svg)** for assessments where you want to understand
 and approve every action before it executes. CyberSeek reviews the proposed
 summary and code, explains its recommendation, and leaves the execution decision
 to you. The mode keeps a mandatory journal and a locked sandbox, with a blue,
@@ -129,7 +129,7 @@ confirming. Both encode all six identity fields, preserve the company identity,
 and remain fixed for that assessment. Confirmation resets the current journal,
 turns recording ON, and locks the filesystem and network sandbox. Original
 conversation logs remain. An external Open-mode workspace returns to the default
-workspace. A compact blue, pink and green frame identifies **Cautious & Professional Mode**
+workspace. A compact blue, pink and green frame identifies **![Cautious & Professional Mode](../assets/docs/modes/cautious-professional.svg)**
 and shows the assessment reference. The color bands sit flush together and occupy
 two terminal cells on each edge.
 
@@ -139,7 +139,7 @@ two terminal cells on each edge.
 
 ### ![Required CyberSeek reviewer](../assets/docs/headings/h3-required-cyberseek-reviewer.svg)
 
-**Cautious & Professional Mode** automatically assigns and starts **CyberSeek** when you
+**![Cautious & Professional Mode](../assets/docs/modes/cautious-professional.svg)** automatically assigns and starts **CyberSeek** when you
 confirm the mode. There is no YES/NO reviewer toggle. Supply a valid
 `SCOPE/SCOPE.MD`, your Adverserial API key and the confidential API client first.
 The setup confirmation discloses API usage charges and sharing of scope, task
@@ -160,7 +160,7 @@ Sentinel OFF is also locked. Leave the mode to change these settings. The main
 coding model can still use Pi, Lambda or API inference. Switching coding models
 preserves the active assessment, conversation, approved scope, identity, journal
 and per-action approval. Use `/Modes → Normal` or `/new` to leave it explicitly.
-Normal mode retains its existing sentinel choices and reactive observation.
+**![Normal Mode](../assets/docs/modes/normal.svg)** retains its existing sentinel choices and reactive observation.
 
 CyberSeek recommendations retain human confirmation under
 [Adverserial's published terms, section 6](https://adverserial.ai/terms).
@@ -295,7 +295,7 @@ There is no general “open networking” switch within this mode.
 
 ### ![Records and recovery](../assets/docs/headings/h3-records-and-recovery.svg)
 
-`/resume` identifies **Cautious & Professional Mode** sessions by the mode name and
+`/resume` identifies **![Cautious & Professional Mode](../assets/docs/modes/cautious-professional.svg)** sessions by the mode name and
 assessment reference (`SEC-YYYYMMDD`), including assessments saved before the first
 model turn. It restores the fixed identity, verified target records, named exception catalog and locked sandbox.
 Every new action still requires fresh human approval after CyberSeek review. If initial setup itself is interrupted,

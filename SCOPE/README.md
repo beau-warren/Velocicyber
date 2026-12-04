@@ -5,7 +5,7 @@
 Use `/sentinel` → `/SCOPE — Edit scope restrictions` to create or edit
 `SCOPE/SCOPE.MD` inside the harness. **Save / Ctrl+S** saves; **Cancel / Esc**
 discards edits. Editing is available between tasks and model operations; saved
-rules apply to the next normal task. **Cautious & Professional Mode** and **Emergency Response Mode** require a new
+rules apply to the next normal task. **![Cautious & Professional Mode](../assets/docs/modes/cautious-professional.svg)** and **![Emergency Response Mode](../assets/docs/modes/emergency-response.svg)** require a new
 assessment after scope changes, so consent matches the exact policy. Mode setup
 shows the full scope at the start and again before confirmation. Saving does not
 turn Sentinel ON.
@@ -34,14 +34,14 @@ queued prompts pause and saved conversations are kept.
 CyberSeek can run alongside Pi coding; enabling it asks consent to send scope,
 task context and code through the API.
 
-Normal-mode observation reviews executable actions asynchronously.
-[**Cautious & Professional Mode**](../docs/modes.md) automatically uses CyberSeek to review
+**![Normal Mode](../assets/docs/modes/normal.svg)** observation reviews executable actions asynchronously.
+[**![Cautious & Professional Mode](../assets/docs/modes/cautious-professional.svg)**](../docs/modes.md) automatically uses CyberSeek to review
 summary/code and recommend next steps before your execution approval. Other sentinel
 models are unavailable in this mode; failed reviews block execution. It cannot guarantee prevention
 or undo actions that have already executed. See [the user guide](../docs/usage.md#data-and-sentinel)
 for collection/upload controls and the limits of sentinel observations as training data.
 
-[**Emergency Response Mode**](../docs/modes.md#emergency-response-mode) also locks
+[**![Emergency Response Mode](../assets/docs/modes/emergency-response.svg)**](../docs/modes.md#emergency-response-mode) also locks
 CyberSeek, but uses reactive observation while sequential actions continue without
 per-action approval. It keeps the approved scope snapshot and mandatory journal;
 an action may finish before Sentinel can stop it. Initial setup authorizes the
