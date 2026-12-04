@@ -438,7 +438,7 @@ sentinel shares [`pi-model.lock.json`](../config/locks/pi-model.lock.json) with
 the coding profile but uses the smaller review context.
 
 Normal sentinel observation reviews executable actions asynchronously and can stop
-an ongoing task. [**![Cautious & Professional Mode](../assets/docs/modes/cautious-professional.svg)**](modes.md) automatically starts CyberSeek
+an ongoing task. [**Cautious & Professional Mode**](modes.md) automatically starts CyberSeek
 as its required reviewer; local sentinels are unavailable in that mode. CyberSeek
 reviews each proposed summary/executable, recommends next steps and waits for your
 execution approval. Review failure blocks the action. Neither mode makes model
@@ -449,10 +449,10 @@ collection/upload permissions and the separate sentinel dataset.
 
 ### ![Emergency Response choices](../assets/docs/headings/h3-emergency-response-choices.svg)
 
-[**![Emergency Response Mode](../assets/docs/modes/emergency-response.svg)**](modes.md#emergency-response-mode) permits Cyber-Frost-35B,
+[**Emergency Response Mode**](modes.md#emergency-response-mode) permits Cyber-Frost-35B,
 SAGE and Ergo (MoEs), plus MOG as an explicit dense-model exception, all on Lambda
 GPUs. Pi CPU coding profiles are excluded for response speed; they remain available
-in **![Normal Mode](../assets/docs/modes/normal.svg)** and **![Cautious & Professional Mode](../assets/docs/modes/cautious-professional.svg)**. Both MOG context profiles remain available. It filters other coding
+in **Normal Mode** and **Cautious & Professional Mode**. Both MOG context profiles remain available. It filters other coding
 models and locks CyberSeek as the reactive sentinel. The GPU/RAM requirements and
 cold-start estimates above are unchanged; this policy does not make larger models
 load faster or replace target authorization.

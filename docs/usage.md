@@ -19,14 +19,14 @@
 - `/gpu`: choose available GPU capacity and review price before launching a paid instance.
 - `/new` and `/resume`: start or resume a conversation.
 - `/journal`: ON/OFF for the activity journal; CLEAR resets it after confirmation.
-- `/Modes`: choose [**![Cautious & Professional Mode](../assets/docs/modes/cautious-professional.svg)**](modes.md) for per-action approval, required assessment identity, a locked sandbox, verified HTTP requests and named network exceptions. Choose [**![Emergency Response Mode](../assets/docs/modes/emergency-response.svg)**](modes.md#emergency-response-mode) for continuous execution, mandatory journals and reactive CyberSeek observation; its UTC-date reference/start are prefilled and editable.
+- `/Modes`: choose [**Cautious & Professional Mode**](modes.md) for per-action approval, required assessment identity, a locked sandbox, verified HTTP requests and named network exceptions. Choose [**Emergency Response Mode**](modes.md#emergency-response-mode) for continuous execution, mandatory journals and reactive CyberSeek observation; its UTC-date reference/start are prefilled and editable.
 - `/sandbox`: choose an isolated workspace or access using your Linux account permissions.
 - `/sentinel`: choose Qwen, Granite or CyberSeek as the optional sentinel; use `/SCOPE — Edit scope restrictions` to edit `SCOPE/SCOPE.MD`.
 - `/data-collection`: enable collection, control compacted-session eligibility, or manually upload.
 - `/upload-perms`: approve uploads; collection and upload permission start **OFF**.
 - `/queue`: view, pause, resume, or clear queued prompts. Enter queues a prompt while the model is busy; Ctrl+X interrupts and pauses the queue.
 
-Switching coding models in **![Cautious & Professional Mode](../assets/docs/modes/cautious-professional.svg)** keeps the assessment,
+Switching coding models in **Cautious & Professional Mode** keeps the assessment,
 conversation, journal and approval requirements. Leave it explicitly through
 `/Modes → Normal` or `/new` when a normal session is intended.
 
@@ -52,7 +52,7 @@ that must outlive a turn manually or through Open mode.
 Use `/sandbox > Open` deliberately for host administration, home-installed tools,
 or device access. It bypasses this isolation, uses your account permissions, and
 resets on restart. Switching back does not undo previous actions or erase context.
-Both **![Cautious & Professional Mode](../assets/docs/modes/cautious-professional.svg)** and **![Emergency Response Mode](../assets/docs/modes/emergency-response.svg)** lock this configuration; leave the active mode to change it.
+Both **Cautious & Professional Mode** and **Emergency Response Mode** lock this configuration; leave the active mode to change it.
 See [security boundaries](../SECURITY.md#runtime-boundaries) for networking limits.
 
 Menus filter as you type `/` and the command name. Activating a model from the main menu begins a new session. The dashboard identifies the active model and runtime states.
@@ -66,7 +66,7 @@ Use the harness's shutdown flow to terminate a tracked Lambda instance. After an
 `/journal` uses the same filterable menu: **ON**, **OFF**, **CLEAR**. It starts OFF
 when the harness opens. ON records new activity; OFF keeps previous entries and
 stops recording and summary requests. `/new` keeps your current preference;
-**![Cautious & Professional Mode](../assets/docs/modes/cautious-professional.svg)** and **![Emergency Response Mode](../assets/docs/modes/emergency-response.svg)** reset/enable the journal on confirmation and lock OFF/CLEAR
+**Cautious & Professional Mode** and **Emergency Response Mode** reset/enable the journal on confirmation and lock OFF/CLEAR
 while the assessment is active.
 `/resume` restores that conversation's saved journal setting. Change these
 settings between tasks, or use Ctrl+X to stop the current task first.
@@ -78,7 +78,7 @@ Resume an older conversation and open `/journal` to find its saved path.
 The accompanying `journal-events.jsonl` is the authoritative journal record;
 Markdown is rebuilt from it when the journal reopens. Both files are private and excluded from Git.
 Copy the Markdown and relevant original evidence when preparing a report.
-In **![Cautious & Professional Mode](../assets/docs/modes/cautious-professional.svg)** and **![Emergency Response Mode](../assets/docs/modes/emergency-response.svg)**, the journal also includes the full approved
+In **Cautious & Professional Mode** and **Emergency Response Mode**, the journal also includes the full approved
 scope snapshot and its SHA-256 checksum. Recording this section uses no extra
 model tokens and does not add it to journal-summary requests or dataset uploads.
 
@@ -129,7 +129,7 @@ until resumed through `/queue`. Cancel keeps the Pi model running. If Sentinel
 fails to start after unloading, retry it or explicitly turn it OFF before coding.
 
 Edit scope between tasks with `/sentinel` → `/SCOPE`. Save with Ctrl+S or the
-Save button; Esc/Cancel discards edits. Saved rules apply to the next **![Normal Mode](../assets/docs/modes/normal.svg)**
+Save button; Esc/Cancel discards edits. Saved rules apply to the next **Normal Mode**
 task; both assessment modes require a new assessment to confirm a changed scope.
 Mode setup shows the full scope and its file path before you confirm.
 The editor preserves outside changes instead of overwriting them; reopen if
@@ -140,7 +140,7 @@ Pi coding. Its enable prompt explains API usage charges and sharing of scope, ta
 context and executable code. No local sentinel model is loaded for this option.
 
 In normal mode, the sentinel is a **reactive monitor**: actions can finish before
-its verdict. [**![Cautious & Professional Mode](../assets/docs/modes/cautious-professional.svg)**](modes.md) automatically starts CyberSeek as
+its verdict. [**Cautious & Professional Mode**](modes.md) automatically starts CyberSeek as
 the required reviewer; there is no reviewer toggle or local-reviewer option.
 CyberSeek evaluates the summary/code, suggests next steps and requires your approval
 before execution. Failed or incomplete reviews block actions. Network uses and
