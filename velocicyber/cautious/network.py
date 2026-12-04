@@ -1,4 +1,4 @@
-"""Host-owned assessment policy. Catalog entries are never execution permissions."""
+"""Host-owned network policy; mode consent controls each brokered request."""
 
 import base64
 import hashlib
@@ -15,7 +15,7 @@ import uuid
 from datetime import datetime, timezone
 from urllib.parse import urlsplit
 
-from velocicyber.cautious.identity import HEADER, clean_field, utc_instant
+from velocicyber.cautious.identity import EMERGENCY_MODE, HEADER, clean_field, utc_instant
 from velocicyber.engine.sessions import private_read, private_write
 from velocicyber.journal import append_private
 
@@ -358,7 +358,7 @@ class AssessmentNetwork:
             self.lock.release()
 
     def named_exception(self, value, approve):
-        """Return a single-use, operator-approved exact endpoint. No journal lookup grants access."""
+        """Release one exact endpoint under the mode policy; never authorize from a journal."""
         self.require_live()
         entries = {item["name"]: item for item in self.data["exceptions"]}
         candidate = value.get("exception")
@@ -379,7 +379,10 @@ class AssessmentNetwork:
         approve(summary, {"operation": operation, "named_exception": entry,
                           "new_entry": entry["name"] not in entries,
                           "identity": "HTTP identity cannot be applied; this is an explicit untagged exception.",
-                          "permission": "This single connection/query only; saving the name grants no future permission."})
+                          "permission": ("This connection/query uses the exact exception authorized at Emergency Response setup; "
+                                         "the saved scope and UTC window still apply."
+                                         if self.session.metadata.get("mode") == EMERGENCY_MODE else
+                                         "This single connection/query only; saving the name grants no future permission.")})
         self.require_live()
         entries[entry["name"]] = entry
         self.data["exceptions"] = list(entries.values())

@@ -10,6 +10,22 @@ from urllib.parse import quote
 
 MODE = "cautious-professional"
 LABEL = "CAUTIOUS & PROFESSIONAL"
+EMERGENCY_MODE = "emergency-response"
+EMERGENCY_LABEL = "EMERGENCY RESPONSE"
+ASSESSMENT_MODES = frozenset({MODE, EMERGENCY_MODE})
+ASSESSMENT_STATES = ASSESSMENT_MODES | {mode + "-pending" for mode in ASSESSMENT_MODES}
+
+
+def mode_label(mode):
+    return EMERGENCY_LABEL if str(mode).removesuffix("-pending") == EMERGENCY_MODE else LABEL
+
+
+def emergency_defaults(now=None):
+    """Suggest facts about now, never infer an authorization end or a prior identity."""
+    now = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
+    return {"reference": now.strftime("SEC-%Y%m%d"),
+            "utc_window": now.strftime("%Y-%m-%dT%H:%M:%SZ") + " / "}
+
 HEADER = "X-Velocicyber-Assessment"
 FIELDS = (
     ("company", "Company name"),

@@ -444,3 +444,14 @@ reviews each proposed summary/executable, recommends next steps and waits for yo
 execution approval. Review failure blocks the action. Neither mode makes model
 judgments reliable or replaces the sandbox. See [data and sentinel behavior](usage.md#data-and-sentinel) for shared
 collection/upload permissions and the separate sentinel dataset.
+
+<a name="emergency-response-choices"></a>
+
+### ![Emergency Response choices](../assets/docs/headings/h3-emergency-response-choices.svg)
+
+[**Emergency Response Mode**](modes.md#emergency-response-mode) permits Cyber-Frost-35B,
+SAGE, Ergo and Pi Qwen3.5-35B-A3B IQK (MoEs), plus MOG as an explicit dense-model
+exception. Both MOG context profiles remain available. It filters other coding
+models and locks CyberSeek as the reactive sentinel. The GPU/RAM requirements and
+cold-start estimates above are unchanged; this policy does not make larger models
+load faster or replace target authorization.

@@ -303,6 +303,13 @@ class SentinelObserver:
         if self.stopped or event.get("type", "").startswith("sentinel."):
             return
         kind = event.get("type")
+        if kind == "emergency.action.staged":
+            # Broker operations are observable too, including repeated requests
+            # inside a long-running executable. Provider duplicates use the same ID.
+            call = event["call"]
+            event = {"type": "provider.tool_call", "tool_call": call,
+                     "summary_not_authorization": event["summary"]}
+            kind = "provider.tool_call"
         if kind not in {"item.started", "item.completed", "provider.tool_call"}:
             return
         item = event.get("item") or {}

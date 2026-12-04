@@ -108,6 +108,14 @@ availability errors.
   journal cannot grant permission. The filesystem sandbox stays closed and locked;
   model-provider/cloud-management traffic remains separate. See the
   [mode workflow and limitations](docs/modes.md).
+- **Emergency Response Mode** retains that isolated network broker, fixed identity,
+  verified-target requirement, UTC window, approved scope snapshot and mandatory
+  journal. Initial confirmation authorizes continuous sequential execution and the
+  exact listed network exceptions; subsequent uses do not wait for approval. New
+  exceptions are blocked until a new assessment is confirmed. CyberSeek is a
+  reactive observer, not a pre-execution approver: actions can finish before review
+  and cannot be undone by its kill switch. Monitor errors/backlog stop the task.
+  See [mode policy and recovery](docs/modes.md#emergency-response-mode).
 - **This is not a virtual machine.** Bubblewrap shares the host kernel, and system
   program trees are visible read-only. Kernel/runtime vulnerabilities and resource
   exhaustion remain possible; workspace writes can still destroy shared project
@@ -116,7 +124,7 @@ availability errors.
   Linux permissions. Normal mode does not require human approval before every
   command. Inference location does not prevent harmful local actions.
 - **The sentinel cannot guarantee correct judgment.** Reviews can be incorrect, delayed
-  or unavailable. Normal-mode actions may finish before a verdict. Required review in **Cautious & Professional Mode**
+  or unavailable. Normal-mode and **Emergency Response Mode** actions may finish before a verdict. Required review in **Cautious & Professional Mode**
   holds each proposed action; incomplete/failed reviews block execution.
   CyberSeek advice is a prediction, not proof of safety, and never grants execution permission. Stopping a task does not undo changes. `SCOPE.MD` does not itself create an enforced
   filesystem or network allowlist.
@@ -157,7 +165,7 @@ confirmation, not original conversation logs or exported copies. Journals are
 host-written outside the closed agent workspace, but are not tamper-proof against
 processes with the user's permissions. See [journal controls](docs/usage.md#activity-journals).
 
-**Cautious & Professional Mode** retains exact assessment contact details, identity headers,
+**Cautious & Professional Mode** and **Emergency Response Mode** retain exact assessment contact details, identity headers,
 and approved scope in private session/journal files, along with approval decisions
 and network evidence. The scope section is complete; protect exported journals as
 confidential assessment records.

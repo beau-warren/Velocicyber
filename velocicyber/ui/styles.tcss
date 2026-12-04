@@ -56,3 +56,9 @@ FooterKey > .footer-key--key { background: #000000; color: #ff39c8; }
     border-title-background: #000000; border-subtitle-color: #39ff14;
     border-subtitle-background: #000000; }
 .cautious #mode-middle { border: inner #1f8c0b; background: #000000; }
+
+.emergency #mode-frame { border: solid #ff39c8; background: #000000;
+    border-title-align: center; border-title-color: #ff39c8; border-title-style: bold;
+    border-title-background: #000000; border-subtitle-color: #ff39c8;
+    border-subtitle-background: #000000; }
+.emergency #mode-middle { border: none; background: #000000; }

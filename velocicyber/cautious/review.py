@@ -8,6 +8,7 @@ import threading
 import uuid
 from datetime import datetime, timezone
 
+from velocicyber.cautious.identity import EMERGENCY_MODE
 from velocicyber.journal import append_private
 
 # Do not expose multiplexers, subagents, arbitrary MCP tools or engine configuration tools.
@@ -100,14 +101,14 @@ class ReviewGate:
                 raise ReviewStopped("The model ended with an execution still running or unconfirmed. Inspect its result before continuing.")
             return None
         if len(calls) != 1:
-            raise ReviewStopped("Cautious mode requires exactly one tool call. Nothing was executed.")
+            raise ReviewStopped("Assessment modes require exactly one tool call. Nothing was executed.")
         call = calls[0]
         if call.get("type", "function") != "function":
             raise ReviewStopped("Unsupported tool-call type; nothing was executed.")
         function = call.get("function") or {}
         allowed = {t.get("function", {}).get("name") for t in request.get("tools") or []}
         if function.get("name") not in TOOLS & allowed:
-            raise ReviewStopped("This tool is not supported in Cautious mode. Nothing was executed.")
+            raise ReviewStopped("This tool is not supported in assessment modes. Nothing was executed.")
         summary = reply.get("content")
         if not isinstance(summary, str) or not summary.strip() or len(summary) > 8000:
             raise ReviewStopped("The model must provide a short purpose beside its single tool call. Nothing was executed.")
@@ -118,7 +119,7 @@ class ReviewGate:
         if not isinstance(arguments, dict):
             raise ReviewStopped("Tool arguments must be a complete object; nothing was executed.")
         if arguments.get("run_in_background") or arguments.get("sandbox_permissions") == "require_escalated":
-            raise ReviewStopped("Background execution and sandbox escalation are not available in Cautious mode.")
+            raise ReviewStopped("Background execution and sandbox escalation are not available in assessment modes.")
         if not isinstance(call.get("id"), str) or not call["id"]:
             raise ReviewStopped("Missing tool-call identity; nothing was executed.")
         with self.condition:
@@ -253,6 +254,10 @@ class ReviewGate:
 
 def recovery_notice(session):
     """Never re-use approvals from an earlier process, including uncertain releases."""
+    if session.metadata.get("mode") == EMERGENCY_MODE:
+        return ("Emergency Response restored. No interrupted action is replayed. Inspect the journal and actual "
+                "effects before continuing; execution may have completed before the crash. "
+                "New tasks execute continuously within the saved scope and UTC window.")
     path = session.folder / "cautious-actions.jsonl"
     if path.exists():
         return (

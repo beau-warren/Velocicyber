@@ -14,6 +14,7 @@ from contextlib import nullcontext
 
 import httpx
 
+from velocicyber.cautious.identity import ASSESSMENT_MODES, ASSESSMENT_STATES
 from velocicyber.engine.capture import parse_reply, utcnow
 from velocicyber.engine.sessions import private_read, private_write
 from velocicyber.models.gpu_profiles import CYBER_FROST_35B_REPO, ERGO_REPO
@@ -145,7 +146,7 @@ class Journal:
         """Append an approved snapshot once, including older sessions on resume."""
         with self.lock:
             policy = self.session.metadata.get("sentinel_review") or {}
-            if (self.session.metadata.get("mode") not in {"cautious-professional", "cautious-professional-pending"}
+            if (self.session.metadata.get("mode") not in ASSESSMENT_STATES
                     or not policy.get("enabled")):
                 return
             checksum = policy.get("scope_sha256")
@@ -198,7 +199,7 @@ class Journal:
             "kind": kind,
             "text": self.scrubber.text(str(text))[:3000],
         }
-        if self.session.metadata.get("mode") == "cautious-professional":
+        if self.session.metadata.get("mode") in ASSESSMENT_MODES:
             evidence = {**(evidence or {}), "assessment": self.session.metadata["assessment_inputs"]}
         if evidence:
             row["evidence"] = evidence

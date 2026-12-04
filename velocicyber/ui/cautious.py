@@ -9,7 +9,15 @@ from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.screen import ModalScreen
 from textual.widgets import Button, Input, Label, Static, TextArea
 
-from velocicyber.cautious.identity import FIELDS, LABEL, AssessmentIdentity
+from velocicyber.cautious.identity import (
+    EMERGENCY_MODE,
+    FIELDS,
+    LABEL,
+    MODE,
+    AssessmentIdentity,
+    emergency_defaults,
+    mode_label,
+)
 from velocicyber.cautious.network import exception_list, target
 
 
@@ -37,8 +45,10 @@ class AssessmentSetup(ModalScreen):
     """
     BINDINGS = [Binding("escape", "dismiss(None)", "Cancel", priority=True)]
 
-    def __init__(self, reviewer=None, *, scope_path="SCOPE/SCOPE.MD"):
+    def __init__(self, reviewer=None, *, scope_path="SCOPE/SCOPE.MD", mode=MODE):
         super().__init__(id="assessment-setup")
+        self.mode = mode
+        self.defaults = emergency_defaults() if mode == EMERGENCY_MODE else {}
         self.reviewer = reviewer
         self.scope_path = str(scope_path)
         self.identity = None
@@ -46,8 +56,11 @@ class AssessmentSetup(ModalScreen):
 
     def compose(self):
         with Vertical():
-            yield Label(LABEL, markup=False)
+            yield Label(mode_label(self.mode), markup=False)
             yield Label("All six fields are required. Review the stored identity before confirming.", markup=False)
+            if self.mode == EMERGENCY_MODE:
+                yield Label("UTC date/reference and start are suggested, editable values. Enter the authorized end; "
+                            "no previous identity, targets or source IPs are assumed.", markup=False)
             with VerticalScroll(id="assessment-fields"):
                 yield Label("Scope file: " + self.scope_path, markup=False)
                 yield Label("Review the complete scope below. To change it, cancel and use /sentinel > /SCOPE. "
@@ -56,14 +69,21 @@ class AssessmentSetup(ModalScreen):
                                id="assessment-scope", read_only=True, soft_wrap=True)
                 for key, label in FIELDS:
                     yield Label(label, markup=False)
-                    yield Input(id="assessment-" + key)
+                    yield Input(value=self.defaults.get(key, ""), id="assessment-" + key)
                 yield Label("Named network exceptions (JSON list, at most 16). [] means none.", markup=False)
                 yield Label('Each: name, protocol (ssh/tcp/dns), ip, port, purpose. DNS also: query, query_type (A/AAAA).', markup=False)
                 yield TextArea("[]", id="assessment-exceptions", soft_wrap=True, tab_behavior="focus")
-                yield Label("Names are not permissions: every use waits for explicit approval.", markup=False)
-                yield Label("Required reviewer: CyberSeek — starts automatically when you confirm this mode.", markup=False)
-                yield Label("CyberSeek reviews the full summary/code against SCOPE.MD and suggests next steps. "
-                            "You approve each executable. Other sentinel models and automatic approvals are disabled.", markup=False)
+                if self.mode == EMERGENCY_MODE:
+                    yield Label("Confirming authorizes repeated use of these exact named exceptions within this "
+                                "scope/window. New exceptions require a new assessment.", markup=False)
+                    yield Label("CyberSeek observes full executable actions asynchronously and can stop the task. "
+                                "Actions proceed without per-action approval and may finish before review. "
+                                "Stopping cannot undo completed work.", markup=False)
+                else:
+                    yield Label("Names are not permissions: every use waits for explicit approval.", markup=False)
+                    yield Label("Required reviewer: CyberSeek — starts automatically when you confirm this mode.", markup=False)
+                    yield Label("CyberSeek reviews the full summary/code against SCOPE.MD and suggests next steps. "
+                                "You approve each executable. Other sentinel models and automatic approvals are disabled.", markup=False)
                 yield Label("Scope, task context and code use the confidential API; provider usage charges apply.", markup=False)
             yield TextArea("", id="assessment-preview", read_only=True, soft_wrap=True)
             yield Static("", id="assessment-error", markup=False)
@@ -105,16 +125,21 @@ class AssessmentSetup(ModalScreen):
             self.query_one("#assessment-error", Static).update("")
             self.query_one("#assessment-fields").display = False
             preview = self.query_one("#assessment-preview", TextArea)
+            emergency = self.mode == EMERGENCY_MODE
             preview.load_text(self.identity.description() + "\n\nSentinel reviewer: "
-                              + "CyberSeek (required; human approves execution) · SCOPE SHA-256 " + self.reviewer["scope_sha256"]
+                              + ("CyberSeek (required; reactive observer, no per-action wait)" if emergency else
+                                 "CyberSeek (required; human approves execution)") + " · SCOPE SHA-256 " + self.reviewer["scope_sha256"]
                               + "\n\nApproved SCOPE.MD contents:\n" + visible(self.reviewer["scope_text"])
-                              + "\n\nDeclared exceptions (not approvals):\n"
+                              + ("\n\nExact exceptions authorized for this scope/window:\n" if emergency else
+                                 "\n\nDeclared exceptions (not approvals):\n")
                               + json.dumps(self.exceptions, indent=2) + (
                 "\n\nConfirming activates the mode, turns the journal ON, and clears this session's "
-                "existing journal. Original conversation logs remain. Every proposed action needs "
-                "fresh approval. Filesystem/network sandbox settings are locked; an external "
+                "existing journal. Original conversation logs remain. "
+                + ("New actions execute continuously without individual approval; CyberSeek can react after "
+                   "an action has already completed. " if emergency else "Every proposed action needs fresh approval. ")
+                + "Filesystem/network sandbox settings are locked; an external "
                 "workspace returns to the default workspace. Automatic verifiers are disabled; "
-                "ask the model to propose each verification command for review. Identity starts "
+                "the main model can perform checks under this mode policy. Identity starts "
                 "UNVERIFIED; stored values are not proof that a "
                 "target received them.\n"
             ))
@@ -138,10 +163,15 @@ class ModeLoading(ModalScreen):
     """
     BINDINGS = [Binding("escape", "app.cancel_task", "Cancel startup", priority=True)]
 
+    def __init__(self, *, mode=MODE):
+        super().__init__()
+        self.mode = mode
+
     def compose(self):
         with Vertical():
             yield Static("Loading Mode...", id="mode-loading-title", markup=False)
-            yield Static("Cautious & Professional Mode", id="mode-loading-name", markup=False)
+            yield Static("Emergency Response Mode" if self.mode == EMERGENCY_MODE else
+                         "Cautious & Professional Mode", id="mode-loading-name", markup=False)
             yield Static("Starting CyberSeek and checking that scope review is ready.",
                          id="mode-loading-detail", markup=False)
             yield Static("Esc or Ctrl+X to cancel", id="mode-loading-cancel", markup=False)

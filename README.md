@@ -79,6 +79,12 @@ and verified assessment HTTP identity with individually approved network excepti
 CyberSeek automatically reviews proposed actions and recommends next steps in this mode;
 you approve execution. Other sentinel models are unavailable in this mode. Model judgments can be wrong.
 
+**[Emergency Response Mode](docs/modes.md#emergency-response-mode)**
+keeps the assessment controls and journal, runs sequential actions without approval
+pauses, and uses CyberSeek as a reactive scope sentinel. Setup prefills the UTC-date
+reference and start time; you supply the authorized end and identity. Coding choices
+are reviewed MoEs plus MOG.
+
 See [Security boundaries](SECURITY.md#runtime-boundaries) for current protections,
 privacy considerations, and known limitations.
 Report security issues through [private vulnerability reporting](https://github.com/beau-warren/Velocicyber/security/advisories/new);
@@ -153,6 +159,7 @@ Type `/` and a command name to filter the menu. Submenus use the same filtering
 style. In Normal mode, activating a model from the home screen starts a new
 conversation; use `/resume` to reopen saved history. Switching models in
 **Cautious & Professional Mode** retains the assessment and its approval requirements.
+**Emergency Response Mode** also retains its assessment and restricts choices to eligible models.
 The dashboard identifies the active model.
 `/local` remains a shortcut for `/local & cloud models`.
 
@@ -163,7 +170,7 @@ The dashboard identifies the active model.
 | `/new`, `/resume`, `/home` | Start, resume, or return to the main menu |
 | `/queue` | Inspect, pause, resume, or clear queued prompts |
 | `/journal` | Turn the session journal ON/OFF, or CLEAR it after confirmation |
-| `/Modes` | Choose Normal or **Cautious & Professional Mode**; manage assessment verification |
+| `/Modes` | Choose Normal, **Cautious & Professional Mode**, or **Emergency Response Mode**; manage assessment verification |
 | `/sandbox` | Select an isolated workspace or open access with your account permissions |
 | `/sentinel` | Select Qwen, Granite or CyberSeek, turn ON/OFF, or edit `/SCOPE` |
 | `/data-collection`, `/upload-perms` | Control collection, manual/automatic uploads and data retention |
@@ -175,8 +182,8 @@ Optional [activity journals](docs/usage.md#activity-journals) record attempts an
 results as they happen, with a short model summary after completed turns.
 `/journal` starts OFF; ON uses extra tokens. CLEAR resets only the current journal,
 keeps its ON/OFF setting, and preserves conversation history and original logs.
-**Cautious & Professional Mode** requires a journal, resets it on confirmed activation,
-and keeps OFF/CLEAR locked until you leave that assessment. The journal includes
+**Cautious & Professional Mode** and **Emergency Response Mode** require a journal and reset it on confirmed activation,
+and keep OFF/CLEAR locked until you leave that assessment. The journal includes
 its approved scope text and SHA-256 checksum; setup displays the full scope before
 confirmation. Its identity and mode are restored through `/resume`; see the
 [assessment workflow](docs/modes.md).
