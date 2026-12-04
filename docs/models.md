@@ -450,8 +450,9 @@ collection/upload permissions and the separate sentinel dataset.
 ### ![Emergency Response choices](../assets/docs/headings/h3-emergency-response-choices.svg)
 
 [**Emergency Response Mode**](modes.md#emergency-response-mode) permits Cyber-Frost-35B,
-SAGE, Ergo and Pi Qwen3.5-35B-A3B IQK (MoEs), plus MOG as an explicit dense-model
-exception. Both MOG context profiles remain available. It filters other coding
+SAGE and Ergo (MoEs), plus MOG as an explicit dense-model exception, all on Lambda
+GPUs. Pi CPU coding profiles are excluded for response speed; they remain available
+in Normal and **Cautious & Professional Mode**. Both MOG context profiles remain available. It filters other coding
 models and locks CyberSeek as the reactive sentinel. The GPU/RAM requirements and
 cold-start estimates above are unchanged; this policy does not make larger models
 load faster or replace target authorization.

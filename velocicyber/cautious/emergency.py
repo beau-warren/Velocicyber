@@ -11,12 +11,12 @@ from velocicyber.models.gpu_profiles import (
     MOG_SEC_REPO,
     SAGE_REPO,
 )
-from velocicyber.models.pi_profiles import PI_MODEL_REPO
 from velocicyber.sentinel.reviewer import current_policy
 
-# Explicit reviewed choices, never guess architecture from a user-defined name.
+# Lambda choices only: Pi CPU inference is too slow for this response workflow.
+# Never guess architecture from a user-defined name.
 # MOG is a deliberate dense-model exception, not an MoE classification.
-MODELS = frozenset({CYBER_FROST_35B_REPO, ERGO_REPO, MOG_SEC_REPO, SAGE_REPO, PI_MODEL_REPO})
+MODELS = frozenset({CYBER_FROST_35B_REPO, ERGO_REPO, MOG_SEC_REPO, SAGE_REPO})
 
 INSTRUCTIONS = (
     "\nEMERGENCY RESPONSE: Carry out the user's authorized incident-response task in "
@@ -39,9 +39,9 @@ INSTRUCTIONS = (
 
 
 def validate_model(engine):
-    if engine.state.active_provider not in {"local", "pi"} or engine.selected_model not in MODELS:
-        raise ValueError("Emergency Response needs an eligible local/cloud coding model. Select MOG, "
-                         "Cyber-Frost-35B, SAGE, Ergo or Qwen3.5-35B-A3B IQK via /local & cloud models. "
+    if engine.state.active_provider != "local" or engine.selected_model not in MODELS:
+        raise ValueError("Emergency Response needs an eligible Lambda coding model. Select MOG, "
+                         "Cyber-Frost-35B, SAGE or Ergo via /local & cloud models. "
                          "CyberSeek is the scope sentinel, not the coding model in this mode.")
 
 

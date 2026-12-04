@@ -1,5 +1,6 @@
 import asyncio
 import json
+import shlex
 import sys
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -637,3 +638,28 @@ async def test_chatter_skipped_actions_deduplicated_but_new_execution_still_revi
     observer.queue.get_nowait()
     assert observer.queue.get_nowait()["previous_tool_result"]["output"] == "allowed contents"
     engine.close()
+
+
+async def test_stop_freezes_parent_and_child_before_terminating_either(tmp_path):
+    """A child exiting must not release its shell to execute another action."""
+    import signal
+
+    early = tmp_path / "ready"
+    escaped = tmp_path / "escaped"
+    command = (
+        f"trap 'printf escaped > {shlex.quote(str(escaped))}' TERM; "
+        f"printf ready > {shlex.quote(str(early))}; sleep 30; "
+        f"printf escaped > {shlex.quote(str(escaped))}"
+    )
+    process = await asyncio.create_subprocess_exec("/bin/sh", "-c", command, start_new_session=True)
+    try:
+        async with asyncio.timeout(5):
+            while not early.exists():
+                await asyncio.sleep(0.01)
+        assert await stop_process_tree(process)
+        await asyncio.wait_for(process.wait(), 5)
+        assert process.returncode == -signal.SIGKILL
+        assert not escaped.exists()
+    finally:
+        await stop_process_tree(process)
+        await process.wait()

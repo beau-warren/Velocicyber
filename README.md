@@ -83,7 +83,7 @@ you approve execution. Other sentinel models are unavailable in this mode. Model
 keeps the assessment controls and journal, runs sequential actions without approval
 pauses, and uses CyberSeek as a reactive scope sentinel. Setup prefills the UTC-date
 reference and start time; you supply the authorized end and identity. Coding choices
-are reviewed MoEs plus MOG.
+are Lambda-hosted MoEs plus MOG; Pi CPU coding models are excluded in this mode.
 
 See [Security boundaries](SECURITY.md#runtime-boundaries) for current protections,
 privacy considerations, and known limitations.

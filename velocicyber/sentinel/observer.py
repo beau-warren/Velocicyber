@@ -238,30 +238,53 @@ def process_identity(pid):
 
 
 async def stop_process_tree(process):
-    """Best effort for the owned process tree; not containment of detached/remote work."""
+    """Freeze the owned tree before killing it; detached/remote work is not contained."""
     if process is None or process.returncode is not None:
         return False
-    identities = {}
-    for path in Path("/proc").iterdir():
-        if path.name.isdigit() and (identity := process_identity(int(path.name))):
-            identities[int(path.name)] = identity
-    owned = {process.pid}
-    while True:
-        expanded = owned | {pid for pid, (parent, _) in identities.items() if parent in owned}
-        if expanded == owned:
-            break
-        owned = expanded
-    for sig in (signal.SIGTERM, signal.SIGKILL):
-        for pid in owned:
+    identity = process_identity(process.pid)
+    if identity is None:
+        return False
+    owned = {process.pid: identity}
+    frozen = {}
+    try:
+        while True:
+            # SIGTERM to a child can release its parent's wait(), allowing the
+            # next shell command to run during cancellation. SIGSTOP cannot do
+            # that; freeze every known member before any terminating signal.
+            for pid, identity in list(owned.items()):
+                if pid in frozen:
+                    continue
+                current = process_identity(pid)
+                if current and current[1] == identity[1]:
+                    try:
+                        os.kill(pid, signal.SIGSTOP)
+                        frozen[pid] = identity
+                    except ProcessLookupError:
+                        pass
+            # A child may have forked before its STOP reached it. Re-scan after
+            # freezing; the ancestors remain alive, so parentage is retained.
+            identities = {}
+            for path in Path("/proc").iterdir():
+                if path.name.isdigit() and (identity := process_identity(int(path.name))):
+                    identities[int(path.name)] = identity
+            additions = {pid: identity for pid, identity in identities.items()
+                         if pid not in owned and identity[0] in owned
+                         and identity[0] in identities
+                         and identities[identity[0]][1] == owned[identity[0]][1]}
+            if not additions:
+                break
+            owned.update(additions)
+    finally:
+        # Kill even if enumeration fails after STOP: never leave owned tasks
+        # suspended. Frozen parents cannot react to child exits with more work.
+        for pid, identity in reversed(list(frozen.items())):
             current = process_identity(pid)
-            if pid in identities and current and current[1] == identities[pid][1]:
+            if current and current[1] == identity[1]:
                 try:
-                    os.kill(pid, sig)
+                    os.kill(pid, signal.SIGKILL)
                 except ProcessLookupError:
                     pass
-        if sig == signal.SIGTERM:
-            await asyncio.sleep(0.5)
-    return True
+    return bool(frozen)
 
 
 class SentinelObserver:
