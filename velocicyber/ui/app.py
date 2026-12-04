@@ -104,8 +104,10 @@ class VelocicyberApp(App):
         self.data_busy = False
         self.exit_after_termination = False
         self.launch_task = None
+        self.startup_poll_seconds = 30
         self.termination_poll_seconds = 30
         self.restoring_gpu = False
+        self.gpu_status_unknown = False
         self.conversation = False
         self.activity = "Ready for a task"
         self.task_started = 0.0
@@ -1166,6 +1168,12 @@ class VelocicyberApp(App):
     def local_menu_heading(self):
         if self.restoring_gpu:
             status = "Checking saved GPU status…"
+        elif self.gpu_status_unknown:
+            status = "GPU status is unknown. Refresh it before selecting a cloud model."
+        elif self.can_select_local_model() and self.state.gpu_status == GPUStatus.INITIALIZED:
+            status = "GPU is booting. Stage a model to load when startup finishes."
+        elif self.can_select_local_model() and self.state.gpu_status == GPUStatus.STOPPING:
+            status = "GPU is terminating. Stage a model for the next GPU launch."
         elif self.gpu_busy:
             status = "Wait for the current GPU operation to finish."
         elif self.state.gpu_status == GPUStatus.RUNNING:
@@ -1179,13 +1187,15 @@ class VelocicyberApp(App):
         return "Local & Cloud Models\n" + status
 
     def can_select_local_model(self):
-        return not (self.gpu_busy or self.restoring_gpu) and (
+        if self.restoring_gpu or self.gpu_status_unknown or self.state.launch_uncertain:
+            return False
+        # Once Lambda has accepted the launch/termination, selection only stages
+        # a preference. Planning, launch approval and active uploads stay locked.
+        if self.state.gpu_status in (GPUStatus.INITIALIZED, GPUStatus.STOPPING):
+            return bool(self.state.instance_id)
+        return not self.gpu_busy and (
             self.state.gpu_status == GPUStatus.RUNNING
-            or (
-                self.state.gpu_status == GPUStatus.STOPPED
-                and not self.state.instance_id
-                and not self.state.launch_uncertain
-            )
+            or (self.state.gpu_status == GPUStatus.STOPPED and not self.state.instance_id)
         )
 
     def mode_model_choices(self):
@@ -1319,7 +1329,7 @@ class VelocicyberApp(App):
                 return
             if not self.can_select_local_model():
                 self.say("Wait for the GPU operation to finish, or refresh its status first.")
-            elif self.state.gpu_status == GPUStatus.STOPPED:
+            elif self.state.gpu_status != GPUStatus.RUNNING:
                 if repo == MOG_SEC_REPO:
                     profile = gpu_profile(repo, mog_context) if mog_context else self.settings.gpu_profile(repo)
                     self.settings.options["MOG_CONTEXT_PROFILE"] = profile.variant
@@ -1327,11 +1337,21 @@ class VelocicyberApp(App):
                 self.settings.local_model = repo
                 self.state.private_target = "gpu"
                 self.state.model_ready = False
-                self.state.active_provider = "api"
+                if self.state.active_provider == "local":
+                    self.state.active_provider = "api"
                 if not self.conversation and not self.engine.assessment:
                     self.command("new")
                 context = f" ({self.settings.local_context_window():,} tokens)" if repo == MOG_SEC_REPO else ""
-                self.say("Selected for the next GPU launch: " + repo + context + ". Turn GPUs ON to use it.")
+                if self.state.gpu_status == GPUStatus.INITIALIZED:
+                    self.say("Staged for this GPU when startup finishes: " + repo + context
+                             + ". Hardware compatibility will be checked before upload.")
+                else:
+                    instruction = (
+                        "Turn GPUs ON after termination finishes to use it."
+                        if self.state.gpu_status == GPUStatus.STOPPING
+                        else "Turn GPUs ON to use it."
+                    )
+                    self.say("Selected for the next GPU launch: " + repo + context + ". " + instruction)
                 self.animate()
             else:
                 self.state.private_target = "gpu"
@@ -1866,7 +1886,7 @@ class VelocicyberApp(App):
                 await asyncio.shield(self.launch_task)
                 self.say("Instance initialized. Waiting for Lambda to report active.")
                 for _ in range(60):
-                    await asyncio.sleep(30)
+                    await asyncio.sleep(self.startup_poll_seconds)
                     status = await asyncio.to_thread(self.gpu.refresh)
                     if status == "active":
                         await self.load_model()
@@ -1958,6 +1978,7 @@ class VelocicyberApp(App):
                 )
             elif operation == "terminate":
                 await asyncio.to_thread(self.gpu.terminate, approved=True)
+                self.gpu_status_unknown = False
                 await self.gpu.close_tunnel()
                 self.say("Termination requested; waiting for confirmation.")
                 for _ in range(20):
@@ -1971,12 +1992,15 @@ class VelocicyberApp(App):
                     self.say("Termination is not yet confirmed. Refresh or check Lambda console.")
             else:
                 status = await asyncio.to_thread(self.gpu.refresh)
+                self.gpu_status_unknown = False
                 self.say("Lambda status: " + status)
                 if status == "active" and not self.state.model_ready:
                     self.say("GPU is running. Use GPU / GPU Cluster → Reconnect inference tunnel.")
                 if status == "terminated" and self.exit_after_termination:
                     self.exit()
         except Exception as exc:
+            if operation == "refresh":
+                self.gpu_status_unknown = True
             self.gpu.record_error(operation, exc, model=repo)
             self.say(str(exc))
         finally:

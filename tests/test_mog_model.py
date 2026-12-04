@@ -136,6 +136,9 @@ def test_mog_rejects_incompatible_specs_with_its_own_requirements(mog, row):
 async def test_mog_deployment_transmits_manifest_and_launches_selected_context(
     mog, monkeypatch, variant, window, family, memory
 ):
+    # Boot-time staging can leave a cached inspection for the other context profile.
+    mog.settings.options["MOG_CONTEXT_PROFILE"] = "64k" if variant == "1m" else "1m"
+    mog.inspect_model()
     mog.settings.options["MOG_CONTEXT_PROFILE"] = variant
     mog.settings.options["LOCAL_MODEL_CONTEXT_WINDOWS"] = json.dumps({MOG_SEC_REPO: 1000000})
     mog.state.gpu_status = GPUStatus.RUNNING
@@ -394,3 +397,19 @@ def test_mog_dashboard_shows_served_context(mog, window, label):
     mog.state.model_context_window = window
     mog.state.model_context_model = MOG_SEC_REPO
     assert "Ready for coding · " + label in dashboard_text(mog.settings, mog.state).plain
+
+
+async def test_staged_mog_context_too_large_stops_before_remote_upload(mog, monkeypatch):
+    mog.inspect_model()  # Launch was approved for 64K on 80 GB.
+    mog.settings.options["MOG_CONTEXT_PROFILE"] = "1m"
+    mog.state.gpu_status = GPUStatus.RUNNING
+    mog.state.instance_id = "approved-instance"
+    mog.state.instance_type = "gpu_1x_h100"
+    mog.state.gpu_count, mog.state.total_vram_gib = 1, 80
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", AsyncMock())
+    with pytest.raises(ValueError, match="160 GiB"):
+        await mog.deploy()
+    asyncio.create_subprocess_exec.assert_not_awaited()
+    assert mog.state.instance_id == "approved-instance" and mog.state.total_vram_gib == 80
+    assert mog.settings.options["MOG_CONTEXT_PROFILE"] == "1m"
+    assert not mog.state.model_ready and mog._client is None
