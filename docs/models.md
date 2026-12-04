@@ -60,7 +60,7 @@ Capacity choices use the menu's GB labels; profile floors, host RAM and disk
 requirements below are in GiB. Floors are configured planning allowances, not
 measured universal minimums. GPU architecture and count must also match the
 profile: total VRAM alone does not establish compatibility. Profiles use **32K context**,
-except Flint, Inkling and Ergo at **64K** and MOG at **64K or 1M**, with text/coding tools
+except Flint, Inkling, Ergo and Cyber-Frost 35B at **64K** and MOG at **64K or 1M**, with text/coding tools
 and one request at a time.
 
 | Model | Lambda capacity choice | Profile VRAM floor | Host RAM minimum | Disk minimum | Serving backend |
@@ -69,6 +69,7 @@ and one request at a time.
 | [M.O.G.-SEC 27B — 1M](#mog-sec-27b-bf16) | Single 180 GB B200; 2× B200 for more headroom | 160 GiB | 256 GiB | 256 GiB | vLLM |
 | [OrcaCyber Nano](#orcacyber-nano-mix-157g) | Single 24 GB A10; 48 GB A6000 recommended for headroom | 24 GiB | 32 GiB | 64 GiB | llama.cpp |
 | [Flint Mix-24G](#flint-mix-24g) | Single 40 GB A100 minimum menu choice; 48 GB A6000 recommended | 32 GiB | 64 GiB | 96 GiB | llama.cpp |
+| [Cyber-Frost 35B BF16](#cyber-frost-35b-bf16) | Single 180 GB B200 recommended; compatible B200/B300 clusters also supported | 144 GiB; Blackwell required | 192 GiB | 256 GiB | Dedicated vLLM Qwen4 build |
 | [CYBER-FROST 3.8 BF16](#cyber-frost-38-bf16) | Cluster 720 GB, 4× B200 recommended for first test | 480 GiB | 512 GiB | 512 GiB | vLLM |
 | [GLM-5.3 Flash TensorFold](#glm-53-flash-exl3tensorfold) | Cluster 360 GB, 2× B200; experimental | 256 GiB | 256 GiB | 512 GiB | TensorFold |
 | [Inkling 2 Mini Derisked](#inkling-2-mini-derisked) | Single 80 GB H100 recommended; 180 GB B200 also supported | 32 GiB; Hopper/Blackwell required | 64 GiB | 128 GiB | Dedicated vLLM Inkling build |
@@ -87,6 +88,7 @@ image downloads or compilation can exceed these ranges.
 | M.O.G.-SEC 27B — 1M | 15–35 min | 4–10 min | Projected; full-context Lambda validation pending |
 | OrcaCyber Nano | 25–50 min | 2–5 min | Projected; unmeasured on Lambda |
 | Flint Mix-24G | 35–70 min | 3–6 min | Projected; unmeasured on Lambda |
+| Cyber-Frost 35B BF16 | 20–45 min | 4–10 min | Projected; assumes 100–300 MB/s transfer; unmeasured on Lambda |
 | CYBER-FROST 3.8 BF16 | 6–14 hours | 10–30 min | Projected; unmeasured on Lambda |
 | GLM-5.3 Flash TensorFold | 25–60 min | 5–15 min | Projected; unmeasured on Lambda |
 | Inkling 2 Mini Derisked | 10–25 min | 3–8 min | Projected from earlier M.O.G. transfer; unmeasured on Lambda |
@@ -180,6 +182,45 @@ Transfer alone is projected at **25–50 minutes** using earlier GGUF rates of
 weights/image on a running GPU. Faster transfers are possible; slow boots or
 networks can exceed the range. **These estimates and live Lambda inference/tool
 use remain unvalidated.**
+
+<a name="cyber-frost-35b-bf16"></a>
+
+### ![Cyber-Frost 35B BF16](../assets/docs/headings/h3-cyber-frost-35b-bf16.svg)
+
+[Blackfrost-AI/Cyber-Frost-35B](https://huggingface.co/Blackfrost-AI/Cyber-Frost-35B)
+is a Qwen4-based model, separate from the larger CYBER-FROST 3.8 entry.
+Select it in `/local & cloud models`, then confirm or open **More Details**.
+
+- **Recommended: Single 180 GB B200.** This profile allows B200/B300 hosts with
+  1, 2, 4 or 8 GPUs, at least **144 GiB total VRAM**, **192 GiB host RAM** and
+  **256 GiB disk**. These are conservative planning allowances, not measured
+  minimums. 80 GB GPUs and non-Blackwell instances are not enabled.
+- **113.65 GB / 105.84 GiB BF16 download, 33 shards.** The 35B/3B-active MoE
+  also includes substantial embedding and MTP weights. The publisher reports
+  about 67 GiB of GPU-resident weights and 40.96 GB of embeddings automatically
+  offloaded to host RAM. The Pi coordinates deployment; weights download to Lambda.
+- **64K context**, one text/coding request, native Qwen4 tool/reasoning parsers,
+  NVFP4 KV cache and FP8 indexer cache. Model weights remain BF16. Coding uses
+  default `high` reasoning; readiness and short journal summaries disable reasoning.
+  Vision, speculative MTP, the advertised 1M window and separate quantized weight
+  repositories are not enabled. All indexed weights are retained.
+- The dedicated vLLM image is pinned by Linux AMD64 digest and uses CUDA **13.2.1**.
+  The model revision and custom tokenizer/processor Python are pinned and
+  checksum-verified. That code loads in the GPU container, with no download token
+  in the serving process. A compatible driver is required; runtime checks run
+  before weight download and do not update drivers automatically.
+- **Projected transfer: 6–19 minutes** at 100–300 MB/s; **20–45 minutes fresh
+  startup**, **4–10 minutes cached** on a running instance. Boot, checksums,
+  the ~9.7 GB compressed image and compilation can add time. Launch confirmation
+  shows current Lambda price/capacity and requires approval.
+
+**Live Lambda inference/tool use remains unvalidated.** The publisher tested a
+four-B300 configuration; those results are not speed measurements for this
+single-B200 profile. Readiness requires text, a parsed tool call and a simulated
+result round trip without executing a tool. Model license: Apache-2.0.
+
+Sources: [publisher deployment guide](https://huggingface.co/Blackfrost-AI/Cyber-Frost-35B/blob/main/deployment-kit/SERVE.md)
+and [official Qwen4 serving recipe](https://recipes.vllm.ai/Qwen/Qwen4-35B-A3B?hardware=b200&variant=bf16&features=tool_calling%2Creasoning%2Ctext_only).
 
 <a name="cyber-frost-38-bf16"></a>
 

@@ -1,6 +1,7 @@
 """Explicitly approved Lambda lifecycle, capacity checks, and SSH model serving."""
 
 import asyncio
+import hashlib
 import json
 import math
 import os
@@ -14,6 +15,7 @@ import httpx
 
 from velocicyber.engine.context import ContextBudget, served_context_window
 from velocicyber.models.gpu_profiles import (
+    CYBER_FROST_35B_REPO,
     ERGO_REPO,
     GPU_PROFILES,
     INKLING_REPO,
@@ -203,7 +205,20 @@ class GPUManager:
             return self.spec
         from huggingface_hub import HfApi, hf_hub_download
 
-        info = HfApi(token=token).model_info(repo, files_metadata=True)
+        # Qwen4 loads publisher Python for tokenization: never follow a mutable revision.
+        checkpoint_pin = {}
+        if repo == CYBER_FROST_35B_REPO:
+            lock = json.loads((self.settings.root / "config/locks/serving.lock.json").read_text())
+            checkpoint_pin = lock.get("model_images", {}).get(repo, {})
+            if not re.fullmatch(r"[0-9a-f]{40}", checkpoint_pin.get("reviewed_model_revision", "")):
+                raise ValueError("Cyber-Frost-35B requires its reviewed checkpoint revision.")
+        info = HfApi(token=token).model_info(
+            repo, files_metadata=True,
+            **({"revision": checkpoint_pin["reviewed_model_revision"]} if checkpoint_pin else {}),
+        )
+        if checkpoint_pin and info.sha != checkpoint_pin["reviewed_model_revision"]:
+            raise ValueError("Cyber-Frost-35B checkpoint revision does not match its pin.")
+        verified_metadata = {}
         ggufs = [f for f in info.siblings if f.rfilename.endswith(".gguf")]
         if profile and profile.gguf_filename:
             ggufs = [f for f in ggufs if f.rfilename == profile.gguf_filename]
@@ -293,6 +308,34 @@ class GPUManager:
             ):
                 raise ValueError("TensorFold profile requires 4-bit MCG EXL3 routed experts.")
             parsers[profile.family] = ("tensorfold", "tensorfold")
+        elif repo == CYBER_FROST_35B_REPO:
+            required = {"config.json", "generation_config.json", "model.safetensors.index.json",
+                        "tokenizer_config.json", "tiktoken.model", "tokenization_qwen4.py",
+                        "encoding_qwen4.py", "processing_qwen4.py", "processor_config.json",
+                        "preprocessor_config.json", "video_preprocessor_config.json"}
+            pins = checkpoint_pin.get("metadata_sha256", {})
+            if set(pins) != required or not all(re.fullmatch(r"[0-9a-f]{64}", v) for v in pins.values()):
+                raise ValueError("Cyber-Frost-35B requires complete tokenizer/configuration checksum pins.")
+            if not required.issubset({file.rfilename for file in info.siblings}):
+                raise ValueError("Cyber-Frost-35B checkpoint is incomplete; tokenizer/configuration files are required.")
+            for filename, checksum in pins.items():
+                metadata_path = hf_hub_download(repo, filename, revision=info.sha,
+                                               token=token, cache_dir=self.settings.runtime / "hf-cache")
+                if hashlib.sha256(Path(metadata_path).read_bytes()).hexdigest() != checksum:
+                    raise ValueError("Cyber-Frost-35B tokenizer/configuration checksum mismatch: " + filename)
+            verified_metadata = pins
+            if (config.get("architectures") != ["Qwen4MoeForConditionalGeneration"]
+                    or config.get("quantization_config")
+                    or config.get("text_config", {}).get("dtype") != "bfloat16"):
+                raise ValueError("Cyber-Frost-35B requires its reviewed Qwen4 BF16 architecture.")
+            index_path = hf_hub_download(repo, "model.safetensors.index.json", revision=info.sha,
+                                         token=token, cache_dir=self.settings.runtime / "hf-cache")
+            mapping = json.loads(Path(index_path).read_text()).get("weight_map", {})
+            if (not mapping or set(mapping.values()) != {file.rfilename for file in weights}
+                    or len(weights) != checkpoint_pin.get("reviewed_weight_shards")
+                    or sum(file.size for file in weights) != checkpoint_pin.get("reviewed_weight_bytes")):
+                raise ValueError("Cyber-Frost-35B checkpoint shard index or size differs from its reviewed weights.")
+            parsers[family] = ("qwen4", "qwen4")
         elif repo == ERGO_REPO:
             quant = config.get("quantization_config", {})
             if (config.get("architectures") != ["ErgoForCausalLM"]
@@ -333,13 +376,16 @@ class GPUManager:
         files = []
         if profile:
             for file in info.siblings:
-                if (("/" in file.rfilename and not (
+                if verified_metadata:
+                    if file.rfilename not in verified_metadata and file not in weights:
+                        continue
+                elif (("/" in file.rfilename and not (
                         repo == INKLING_REPO and file.rfilename == "tiktoken/tokenizer.model"
                 )) or not file.rfilename.endswith(
                     (".safetensors", ".json", ".jinja", ".model", ".txt", ".tiktoken")
                 )):
                     continue
-                checksum = getattr(getattr(file, "lfs", None), "sha256", "") or ""
+                checksum = verified_metadata.get(file.rfilename) or getattr(getattr(file, "lfs", None), "sha256", "") or ""
                 if file.size is None or (
                     file.rfilename.endswith(".safetensors")
                     and not re.fullmatch(r"[0-9a-f]{64}", checksum)
@@ -348,7 +394,7 @@ class GPUManager:
                 files.append({"filename": file.rfilename, "size": file.size, "sha256": checksum})
         text_config = config.get("text_config", config)
         context_window = int(text_config.get("max_position_embeddings", text_config.get("model_max_length", 0)))
-        if repo in {ERGO_REPO, INKLING_REPO} and context_window < profile.context_window:
+        if repo in {CYBER_FROST_35B_REPO, ERGO_REPO, INKLING_REPO} and context_window < profile.context_window:
             raise ValueError("Selected checkpoint does not support the configured 64K context.")
         if repo == MOG_SEC_REPO:
             if context_window < profile.context_window:
@@ -663,7 +709,7 @@ class GPUManager:
             "download_files": spec.download_files,
             "extra_arguments": profile.arguments if profile else (),
             "max_num_seqs": 1 if profile else 2,
-            "vllm_cli": spec.repo in {ERGO_REPO, INKLING_REPO},
+            "vllm_cli": spec.repo in {CYBER_FROST_35B_REPO, ERGO_REPO, INKLING_REPO},
         }
         if spec.backend == "tensorfold":
             lock = json.loads((self.settings.root / "config/locks/serving.lock.json").read_text())
@@ -737,10 +783,10 @@ class GPUManager:
             image = lock.get("model_images", {}).get(spec.repo, {}).get("image")
             if not image:
                 raise ValueError("This model needs its dedicated runtime pin in config/locks/serving.lock.json.")
-            if spec.repo == ERGO_REPO and not re.fullmatch(
+            if spec.repo in {CYBER_FROST_35B_REPO, ERGO_REPO} and not re.fullmatch(
                 r"vllm/vllm-openai@sha256:[0-9a-f]{64}", image
             ):
-                raise ValueError("Ergo requires its pinned official vLLM image digest.")
+                raise ValueError("Selected model requires its pinned official vLLM image digest.")
             if spec.backend == "tensorfold":
                 pin = lock["model_images"][spec.repo]
                 if not re.fullmatch(r"[0-9a-f]{40}", pin.get("source_revision", "")) or not re.fullmatch(
@@ -891,6 +937,9 @@ class GPUManager:
         return self.state.model_ready
 
     def readiness_options(self, *, tool=False):
+        if self.settings.local_model == CYBER_FROST_35B_REPO:
+            return {"max_tokens": 256, "reasoning_effort": "none",
+                    "temperature": 0.7, "top_p": 0.8, "top_k": 20, "presence_penalty": 1.5}
         if self.settings.local_model == ERGO_REPO:
             # Ergo always reasons; a 32-token non-thinking probe can falsely fail readiness.
             return {"max_tokens": 2048, "temperature": 1.0, "top_p": 0.99}
@@ -944,7 +993,7 @@ class GPUManager:
                 "The model has not been enabled; inspect the serving configuration."
             )
 
-        if self.settings.local_model in {ERGO_REPO, INKLING_REPO}:
+        if self.settings.local_model in {CYBER_FROST_35B_REPO, ERGO_REPO, INKLING_REPO}:
             # Exercise serialization of prior tool arguments/results, without running a tool.
             call = {**calls[0], "id": calls[0].get("id") or "model-readiness"}
             followup = await client.post(

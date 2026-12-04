@@ -14,6 +14,8 @@ Their source and revisions are recorded in the model and serving lock files.
 Model weights are downloaded
 from their publishers, are never included in this repository, and have their
 own licenses. Review each publisher's model card before downloading or using it.
+Cyber-Frost 35B downloads pinned Qwen4 tokenizer/processor Python under the model's
+Apache-2.0 license; it executes only in its Lambda serving container.
 Amazon Ergo uses the [Amazon Ergo Open-Weights License](https://huggingface.co/Amazon-FMR/Ergo/blob/main/LICENSE.md),
 including its acceptable-use terms.
 

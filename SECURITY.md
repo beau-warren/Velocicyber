@@ -9,6 +9,11 @@
 - Use only your own credentials. Setup hides key entry and writes `.env` and `Modules.txt` atomically with `0600` permissions. Keep these permissions when copying them manually.
 - Secrets, personal scope documents, SSH keys, runtime state, model weights, conversations and training records are excluded from Git. Never override these exclusions with a forced add.
 - There are no default maintainer dataset destinations. Both datasets are optional, separately configured, and must differ. Collection and upload permissions start off.
+- Cyber-Frost 35B requires publisher tokenizer/processor Python (`trust_remote_code`).
+  Its model revision, metadata and permitted Python files are pinned and checksum-verified
+  before deployment. They execute in the Lambda container, not on the Pi; the serving
+  process receives no Hugging Face download token. Pins establish identity, not proof
+  that upstream code is harmless. See [model details](docs/models.md#cyber-frost-35b-bf16).
 - Runtime and model installers use pinned source revisions or artifacts; model/engine archives are checksum-verified. Python dependencies are version-pinned, but the lock does not provide package artifact hashes.
 
 The dependency lock includes `certifi==2026.10.18` and `filelock==4.2.1`, which

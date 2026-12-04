@@ -16,7 +16,7 @@ import httpx
 
 from velocicyber.engine.capture import parse_reply, utcnow
 from velocicyber.engine.sessions import private_read, private_write
-from velocicyber.models.gpu_profiles import ERGO_REPO
+from velocicyber.models.gpu_profiles import CYBER_FROST_35B_REPO, ERGO_REPO
 from velocicyber.providers.api import api_connection
 from velocicyber.providers.transport import is_loopback_url, validate_inference_url
 
@@ -297,6 +297,8 @@ async def summarize(settings, provider, model, url, rows):
         # Ergo always reasons: leave room for reasoning before the brief written summary.
         "max_tokens": 2048 if model == ERGO_REPO else SUMMARY_OUTPUT_TOKENS,
         **({"temperature": 1.0, "top_p": 0.99} if model == ERGO_REPO else {}),
+        **({"reasoning_effort": "none", "temperature": 0.7, "top_p": 0.8,
+            "top_k": 20, "presence_penalty": 1.5} if model == CYBER_FROST_35B_REPO else {}),
         "messages": [
             {
                 "role": "system",

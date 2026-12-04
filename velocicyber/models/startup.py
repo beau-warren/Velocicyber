@@ -10,6 +10,7 @@ from dataclasses import dataclass
 
 from velocicyber.config import PI_MODEL_NOTICE, PI_MODEL_REPO
 from velocicyber.models.gpu_profiles import (
+    CYBER_FROST_35B_REPO,
     CYBER_FROST_REPO,
     ERGO_REPO,
     FLINT_REPO,
@@ -35,6 +36,7 @@ class StartupEstimate:
 
 
 ESTIMATES = {
+    CYBER_FROST_35B_REPO: StartupEstimate("20–45 min", "4–10 min", projected=True),
     ERGO_REPO: StartupEstimate("1–3 hours", "10–30 min", projected=True),
     INKLING_REPO: StartupEstimate("10–25 min", "3–8 min", projected=True),
     FLINT_REPO: StartupEstimate("35–70 min", "3–6 min", projected=True),
@@ -192,6 +194,23 @@ def model_details(repo, *, ready=False, variant=""):
             "Listed prices (2026-10-19): A10 24 GB ~$1.29/hour; "
             "A6000 48 GB ~$1.09/hour, before tax.\n"
             "The launch confirmation uses current Lambda pricing and availability."
+        )
+    if repo == CYBER_FROST_35B_REPO:
+        timing = (
+            "\n\nTransfer only: ~6–19 min at an assumed 100–300 MB/s; unmeasured.\n"
+            "Fresh startup includes boot, 113.65 GB weights, a ~9.7 GB compressed image, "
+            "checksums and loading. Cached startup needs the weights/image on a running GPU.\n"
+            "Published GPU-resident weights: ~67 GiB; ~40.96 GB of embeddings use host RAM.\n"
+            "The 144 GiB VRAM allowance is conservative, not a measured minimum.\n"
+            "Allow 192 GiB host RAM and 256 GiB disk; Single 180 GB B200 recommended.\n"
+            "Blackwell only in this profile; compatible multi-GPU B200/B300 hosts are also allowed.\n"
+            "64K context, native NVFP4 KV/FP8 indexer cache; BF16 model weights stay unchanged.\n"
+            "Native Qwen4 tool/reasoning parsers; normal coding uses the model's default high reasoning.\n"
+            "1M context, vision, speculative MTP and the separate FP8/NVFP4 weight variants are not enabled.\n"
+            "Custom tokenizer/processor Python is pinned and verified, then loaded only in the GPU container.\n"
+            "CUDA 13.2.1 runtime is checked before weights; no automatic driver updates.\n"
+            "The Pi coordinates the job. Launch confirmation shows current Lambda pricing and capacity.\n"
+            "License: Apache-2.0. Publisher B300 benchmarks are not Lambda speed measurements."
         )
     if repo == ERGO_REPO:
         timing = (

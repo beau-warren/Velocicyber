@@ -90,7 +90,8 @@ ON requests at most one tool-free summary after a successful turn, from the
 selected coding model. Each request covers only a bounded tail of that turn's
 new journal records (up to 6,000 characters), with a 256-token output budget and
 a 60-second request deadline. Ergo uses a 2,048-token budget to allow for its
-always-on reasoning before the same short summary. Long turns still retain earlier activity entries;
+always-on reasoning before the same short summary. Cyber-Frost 35B disables reasoning
+for this bounded summary request. Long turns still retain earlier activity entries;
 the summary identifies the entries it covers. Summary failure or cancellation
 keeps the activity records and does not fail completed coding work. OFF makes
 no journal-summary requests. Journaling does not require fine-tuning collection.
