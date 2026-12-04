@@ -33,10 +33,11 @@ clarification when required facts or authorization are missing.
 
 Select an eligible coding model first, then `/Modes → Emergency Response`.
 Eligible choices are **MOG** (both context profiles), **Cyber-Frost-35B**, **SAGE**,
-**Ergo**, and the Pi **Qwen3.5-35B-A3B IQK**. These are reviewed MoE choices plus
+and **Ergo**, all served on Lambda GPUs. These are reviewed MoE choices plus
 **MOG, an explicit dense-model exception**. Hardware requirements and loading times
 remain those in [model details](models.md); inclusion does not guarantee low latency.
-API coding models are unavailable in this mode; CyberSeek is the scope sentinel.
+Pi CPU and API coding models are unavailable in this mode; CyberSeek is the scope
+sentinel. Pi Qwen remains available in Normal and **Cautious & Professional Mode**.
 
 <a name="safeguards"></a>
 

@@ -20,6 +20,7 @@ from velocicyber.cautious.identity import (
 from velocicyber.cautious.review import ReviewStopped
 from velocicyber.engine.runner import Engine
 from velocicyber.models.gpu_profiles import CYBER_FROST_35B_REPO, MOG_SEC_REPO
+from velocicyber.models.pi_profiles import PI_MODEL_REPO
 from velocicyber.sentinel.reviewer import consent, current_policy
 from velocicyber.state import State
 from velocicyber.ui.app import VelocicyberApp
@@ -210,6 +211,7 @@ async def test_setup_defaults_editable_and_missing_end_never_authorized(settings
 async def test_emergency_ui_frame_model_filter_and_no_approval_dialog(settings, identity, cautious_ready):
     settings.local_model = MOG_SEC_REPO
     settings.options["LOCAL_MODEL_OPTIONS"] = CYBER_FROST_35B_REPO
+    settings.options["PI_LOCAL_MODEL"] = PI_MODEL_REPO
     app = VelocicyberApp(settings, demo=True)
     cautious_ready(app.engine)
     app.state.active_provider = "local"
@@ -225,6 +227,9 @@ async def test_emergency_ui_frame_model_filter_and_no_approval_dialog(settings, 
         assert app.query_one("#mode-middle").styles.border_top[0] in ("", "none")
         assert MOG_SEC_REPO in app.mode_model_choices() and CYBER_FROST_35B_REPO in app.mode_model_choices()
         assert set(app.mode_model_choices()) <= MODELS
+        assert PI_MODEL_REPO not in app.mode_model_choices()
+        app.select_local_model(PI_MODEL_REPO)
+        assert app.state.active_provider == "local" and not app.pi_busy
         before = app.state.active_provider
         app.select_api_model("cyberseek")
         assert app.state.active_provider == before
@@ -233,6 +238,8 @@ async def test_emergency_ui_frame_model_filter_and_no_approval_dialog(settings, 
         app.engine_event({"type": "emergency.action.staged", "summary": "Record the local result.", "call": call()["tool_calls"][0]})
         await pilot.pause()
         assert not any(isinstance(screen, ActionReview) for screen in app.screen_stack)
+        app.engine.leave_cautious()
+        assert PI_MODEL_REPO in app.mode_model_choices()
         app.engine.close()
 
 
@@ -324,15 +331,17 @@ def test_incomplete_emergency_setup_is_saved_but_cannot_resume(emergency):
     assert emergency.session is None
 
 
-async def test_disallowed_model_on_resumed_assessment_never_reaches_inference(emergency, monkeypatch):
+@pytest.mark.parametrize("provider", ["api", "pi"])
+async def test_disallowed_model_on_resumed_assessment_never_reaches_inference(emergency, monkeypatch, provider):
     sid = emergency.session.metadata["id"]
     emergency.close()
-    emergency.state.active_provider = "api"
+    emergency.settings.options["PI_LOCAL_MODEL"] = PI_MODEL_REPO
+    emergency.state.active_provider = provider
     emergency.resume_session(sid)
     async def unexpected(*_):
         raise AssertionError("Disallowed coding provider was contacted")
     monkeypatch.setattr(emergency, "_run", unexpected)
-    with pytest.raises(ValueError, match="eligible local/cloud"):
+    with pytest.raises(ValueError, match="eligible Lambda"):
         await emergency.run("Continue the assessment")
     assert emergency.emergency and emergency.state.journal_enabled
 
@@ -373,3 +382,17 @@ async def test_cancel_kills_process_even_when_pending_action_audit_fails(emergen
     with pytest.raises(OSError, match="disk failure"):
         await emergency.cancel()
     assert stopped == [emergency.process] and gate.closed and gate.pending is None
+
+
+def test_pi_qwen_cannot_activate_emergency_but_still_supports_cautious(settings, identity, cautious_ready):
+    settings.options["PI_LOCAL_MODEL"] = PI_MODEL_REPO
+    engine = Engine(settings, State(active_provider="pi", pi_ready=True))
+    cautious_ready(engine)
+    try:
+        with pytest.raises(ValueError, match="eligible Lambda"):
+            engine.activate_cautious(identity, [], mode=EMERGENCY_MODE)
+        assert engine.session is None and engine.state.active_provider == "pi"
+        engine.activate_cautious(identity, [])
+        assert engine.cautious and engine.selected_model == PI_MODEL_REPO
+    finally:
+        engine.close()
