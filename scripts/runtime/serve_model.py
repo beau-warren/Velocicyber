@@ -273,6 +273,17 @@ def check_runtime(cfg, docker):
             "; assert torch.cuda.device_count() == 8, 'Ergo requires eight GPUs'"
             "; assert all(torch.cuda.get_device_capability(i)[0] == 10 for i in range(8)), 'Ergo requires Blackwell'"
         )
+    elif cfg.get("repo") == "Blackfrost-AI/Cyber-Frost-35B":
+        program += (
+            "; import tiktoken"
+            "; from vllm.model_executor.models import ModelRegistry"
+            "; from vllm.tool_parsers import ToolParserManager"
+            "; from vllm.reasoning import ReasoningParserManager"
+            "; assert 'Qwen4MoeForConditionalGeneration' in ModelRegistry.get_supported_archs()"
+            "; assert ToolParserManager.get_tool_parser('qwen4')"
+            "; assert ReasoningParserManager.get_reasoning_parser('qwen4')"
+            "; assert all(torch.cuda.get_device_capability(i)[0] == 10 for i in range(torch.cuda.device_count())), 'Cyber-Frost-35B requires Blackwell'"
+        )
     elif cfg.get("vllm_cli"):
         program += (
             "; import vllm.tool_parsers.inkling_tool_parser"
@@ -415,8 +426,18 @@ def serve(cfg, *, tensorfold_prepare=None, tensorfold_options=None):
                 mounts, arguments = tensorfold_options(cfg, folder)
             elif cfg.get("vllm_cli"):
                 mounts += ["--entrypoint", "vllm"]
-                if cfg.get("repo") == "Amazon-FMR/Ergo":
+                if cfg.get("repo") in {"Amazon-FMR/Ergo", "Blackfrost-AI/Cyber-Frost-35B"}:
                     mounts += ["--env", "VLLM_USE_RUST_FRONTEND=1"]
+                if cfg.get("repo") == "Blackfrost-AI/Cyber-Frost-35B":
+                    # The reviewed publisher tokenizer executes only here, after snapshot verification.
+                    # Its serving process has no download token; the downloader above needs it.
+                    env_index = mounts.index("--env-file")
+                    del mounts[env_index:env_index + 2]
+                    mounts += ["--env", "HF_TOKEN=", "--env", "HUGGING_FACE_HUB_TOKEN=",
+                               "--env", "HF_TOKEN_PATH=/dev/null", "--ulimit", "memlock=-1:-1"]
+                    arguments += ["--code-revision", cfg["revision"],
+                                  "--tokenizer-revision", cfg["revision"]]
+                    arguments[arguments.index("--gpu-memory-utilization") + 1] = "0.85"
         # Resolve the image before replacing a working server.
         progress("server_starting")
         if not image_pulled:

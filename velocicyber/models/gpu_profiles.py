@@ -6,6 +6,7 @@ from dataclasses import dataclass
 ERGO_REPO = "Amazon-FMR/Ergo"
 INKLING_REPO = "Blackfrost-AI/Inkling-2-Mini-Derisked"
 
+CYBER_FROST_35B_REPO = "Blackfrost-AI/Cyber-Frost-35B"
 CYBER_FROST_REPO = "Blackfrost-AI/CYBER-FROST-3.8-BF16"
 MOG_SEC_REPO = "Blackfrost-Research/M.O.G.-SEC-27B-1M-CTX-BF16"
 GLM53_EXL3_REPO = "Mia-AiLab/GLM-5.3-Flash-EXL3-4bpw-TensorFold"
@@ -46,6 +47,35 @@ class ServingProfile:
 
 
 GPU_PROFILES = {
+    CYBER_FROST_35B_REPO: ServingProfile(
+        family="qwen4_moe",
+        context_window=65536,
+        minimum_vram_gib=144,
+        minimum_host_memory_gib=192,
+        minimum_disk_gib=256,
+        gpu_families=("B200", "B300"),
+        gpu_counts=(1, 2, 4, 8),
+        arguments=(
+            "--dtype", "bfloat16",
+            "--trust-remote-code", "--tokenizer-mode", "qwen4",
+            "--language-model-only",
+            "--enable-prefix-caching", "--enable-chunked-prefill",
+            "--max-num-batched-tokens", "2048",
+            "--disable-flashinfer-autotune",
+            "--kv-cache-dtype", "nvfp4",
+            "--attention-config.indexer_kv_dtype", "fp8",
+        ),
+        notice=(
+            "Lambda GPU required · Qwen4 35B / 3B active MoE plus embedding/MTP weights.\n"
+            "113.65 GB BF16 download (~105.84 GiB); not a Pi CPU model.\n"
+            "Recommended / smallest enabled menu choice: Single 180 GB (B200).\n"
+            "Conservative planning floor: 144 GiB VRAM; 80 GB is not enabled.\n"
+            "192 GiB host RAM includes headroom for ~41 GB CPU-offloaded embeddings.\n"
+            "Harness context: 64K, text/coding, one request; dedicated Qwen4 runtime.\n"
+            "Pinned checkpoint and checksum-verified custom tokenizer code.\n"
+            "Projected requirements; Lambda inference/tool use awaiting live validation."
+        ),
+    ),
     ERGO_REPO: ServingProfile(
         family="ergo",
         context_window=65536,

@@ -92,7 +92,7 @@ see the [reporting instructions](SECURITY.md#reporting-and-release-status).
 | --- | --- |
 | API coding | <ul><li>CyberSeek (default)</li><li>CyberKimi</li><li>CyberGLM</li></ul> |
 | Raspberry Pi CPU coding | <ul><li>Qwen3.5-35B-A3B IQK</li><li>BugTrace APEX Mini</li><li>Blackfrost LFM3 1.7B Q8</li></ul> |
-| Lambda GPU coding | <ul><li>M.O.G.-SEC 27B (64K or 1M context)</li><li>OrcaCyber Nano</li><li>Flint Mix-24G</li><li>CYBER-FROST 3.8 BF16</li><li>GLM-5.3 Flash EXL3/TensorFold</li><li>SAGE-A1P5 BF16 V2</li><li>Inkling 2 Mini Derisked</li><li>Amazon Ergo (MXFP4; 8× B200)</li></ul> |
+| Lambda GPU coding | <ul><li>M.O.G.-SEC 27B (64K or 1M context)</li><li>OrcaCyber Nano</li><li>Flint Mix-24G</li><li>CYBER-FROST 3.8 BF16</li><li>Cyber-Frost 35B BF16 (Qwen4)</li><li>GLM-5.3 Flash EXL3/TensorFold</li><li>SAGE-A1P5 BF16 V2</li><li>Inkling 2 Mini Derisked</li><li>Amazon Ergo (MXFP4; 8× B200)</li></ul> |
 | Sentinel | <ul><li>Qwen3.5-35B-A3B IQK</li><li>Granite Guardian 4.1 8B Q4</li><li>CyberSeek API</li></ul> |
 
 Repository IDs are in [Modules.example.txt](Modules.example.txt); hardware,
