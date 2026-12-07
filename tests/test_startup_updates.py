@@ -70,8 +70,10 @@ def test_success_restarts_with_original_flags_and_handoff_prevents_repeat(settin
 
     monkeypatch.setattr(startup.os, "execve", execute)
     monkeypatch.setattr(sys, "argv", ["velocicyber", "--root", str(settings.root), "--sandbox", "open"])
+    messages = []
     with pytest.raises(SystemExit):
-        startup.startup_updates(settings)
+        startup.startup_updates(settings, messages.append)
+    assert messages[0] == "Checking for updates..."
     assert launch == ["check", "update"]
     assert captured["arguments"][1:] == ["-m", "velocicyber", *sys.argv[1:]]
     monkeypatch.setenv(startup.HANDOFF, captured["environment"][startup.HANDOFF])

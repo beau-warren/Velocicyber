@@ -71,7 +71,7 @@ def startup_updates(settings, notify=print):
         return checker
     if not automatic_updates(settings):
         return None
-    notify("Checking for Velocicyber repo updates before starting…")
+    notify("Checking for updates...")
     asyncio.run(checker.check())
     # A cached UPDATE AVAILABLE is useful in the UI, but cannot authorize an
     # automatic install when today's network check failed.

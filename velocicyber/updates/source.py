@@ -1,6 +1,5 @@
 """Identify this installation and check its canonical source revision once on launch."""
 
-import asyncio
 import json
 import os
 import re
@@ -11,6 +10,7 @@ from pathlib import Path
 import httpx
 
 from velocicyber.engine.sessions import private_write
+from velocicyber.providers.github import get
 
 REPOSITORY = "beau-warren/Velocicyber"
 API = "https://api.github.com/repos/" + REPOSITORY
@@ -118,15 +118,17 @@ class SourceChecker:
                 headers=github_headers(self.settings), transport=transport,
                 follow_redirects=False, timeout=httpx.Timeout(30, connect=15),
             ) as client:
-                response = await asyncio.wait_for(client.get(API + "/commits/main"), 45)
+                response = await get(client, API + "/git/ref/heads/main")
                 response.raise_for_status()
-                latest = response.json().get("sha")
+                latest = response.json().get("object", {}).get("sha")
                 if not revision(latest):
                     raise ValueError("Invalid source revision")
                 status = "identical"
                 if latest != self.installed:
-                    response = await asyncio.wait_for(
-                        client.get(API + "/compare/" + self.installed + "..." + latest), 45,
+                    # Page 2 retains comparison status without the first page's file patches.
+                    response = await get(
+                        client, API + "/compare/" + self.installed + "..." + latest
+                        + "?per_page=1&page=2",
                     )
                     response.raise_for_status()
                     # GitHub describes the remote head relative to our installed base.

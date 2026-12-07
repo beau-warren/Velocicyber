@@ -10,6 +10,8 @@ from pathlib import Path
 
 import httpx
 
+from velocicyber.providers.github import get
+
 REPOSITORY = "https://github.com/openinterpreter/openinterpreter"
 API = "https://api.github.com/repos/openinterpreter/openinterpreter"
 
@@ -129,7 +131,7 @@ class UpdateChecker:
             ):
                 try:
                     # Cap the entire response too, including slow trickling transfers.
-                    response = await asyncio.wait_for(client.get(url), timeout=45)
+                    response = await get(client, url)
                     response.raise_for_status()
                     items = response.json()
                     if kind == "release":
@@ -145,9 +147,7 @@ class UpdateChecker:
                         else:
                             # The repo also has Python releases. Only query a larger
                             # listing when its designated latest release is not Rust.
-                            response = await asyncio.wait_for(
-                                client.get(API + "/releases?per_page=20"), timeout=45,
-                            )
+                            response = await get(client, API + "/releases?per_page=20")
                             response.raise_for_status()
                             items = response.json()
                     if not isinstance(items, list) or any(not isinstance(i, dict) for i in items):

@@ -205,7 +205,13 @@ stable Open Interpreter engine releases once per launch. **UPDATE AVAILABLE**
 means one or both have an update; `/updates-info` lists each installed and latest
 version, errors, and the engine's published security advisories. A failed check
 never means that component is up to date. No periodic checks or automatic installs
-run while you work.
+run while you work. Startup displays **Checking for updates...**. Temporary GitHub
+connection failures get up to two retries, after 2 and 5 seconds. Source checks
+request the branch revision and comparison status without downloading file patches. Interrupted
+harness archive downloads restart from the same selected revision and discard
+the incomplete transfer before retrying. If retries fail, the installed version
+is preserved; an available-update warning can remain until installation succeeds.
+Updating only the engine does not also update the harness.
 
 Repository CI runs lint, dependency checks and the full test suite on a disposable
 Linux ARM64 runner for pull requests and `main`. It uses the pinned engine and
