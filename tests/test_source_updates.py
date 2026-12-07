@@ -240,14 +240,20 @@ def test_manual_update_dispatch_is_exact(settings, monkeypatch, components):
     assert all(kwargs["approved"] for _, kwargs in calls)
 
 
-def test_git_update_and_rollback(source_update, tmp_path, monkeypatch):
+@pytest.mark.parametrize("validation_failure", [False, True])
+def test_git_update_and_rollback(source_update, tmp_path, monkeypatch, validation_failure):
     updater, _, candidate = source_update
     root = updater.root
     git(root, "init", "-b", "main")
     git(root, "config", "user.name", "Fixture")
     git(root, "config", "user.email", "fixture@example.invalid")
     (root / ".gitignore").write_text(".env\nModules.txt\n.runtime/\nssh-keys/\nworkspace/\nconfig/\nbaseline-fixture/\ncandidate-fixture/\n")
-    git(root, "add", "app.py", "removed.py", "requirements.lock", "pyproject.toml", ".gitignore")
+    (root / "install.sh").write_text("#!/bin/sh\n")
+    (root / "install.sh").chmod(0o755)
+    (root / "velocicyber").mkdir()
+    (root / "velocicyber/cli.py").write_text("# fixture\n")
+    git(root, "add", "app.py", "removed.py", "requirements.lock", "pyproject.toml", ".gitignore",
+        "install.sh", "velocicyber/cli.py")
     git(root, "commit", "-m", "old")
     old = git(root, "rev-parse", "HEAD")
     remote = tmp_path / "remote"
@@ -270,6 +276,23 @@ def test_git_update_and_rollback(source_update, tmp_path, monkeypatch):
         git(root, "fetch", str(moved), commit)
 
     monkeypatch.setattr(updater, "fetch_git", fetch)
+    monkeypatch.setattr(updater, "download", lambda *args: pytest.fail("Git updates must not download tarballs"))
+    def validate(source, run):
+        assert (source / "app.py").read_text() == "new"
+        assert (source / "install.sh").stat().st_mode & 0o111
+        assert not (source / "removed.py").exists()
+        assert git(root, "rev-parse", "HEAD") == old
+        if validation_failure:
+            raise RuntimeError("candidate tests failed")
+        return False
+    monkeypatch.setattr(updater, "validate", validate)
+    if validation_failure:
+        with pytest.raises(RuntimeError, match="candidate tests failed"):
+            updater.run({"installed": old, "target": target}, approved=True)
+        assert git(root, "rev-parse", "HEAD") == old
+        assert_private_preserved(root)
+        assert not (updater.runtime / PENDING).exists()
+        return
     updater.run({"installed": old, "target": target}, approved=True)
     assert git(root, "rev-parse", "HEAD") == target
     assert_private_preserved(root)
@@ -389,3 +412,34 @@ def test_managed_environment_symlink_does_not_count_as_local_source_changes(sett
     environment.mkdir()
     (root / ".venv").symlink_to(environment, target_is_directory=True)
     assert git(root, "status", "--porcelain", "--untracked-files=all", "--", ".venv") == ""
+
+
+@pytest.mark.parametrize("bad_path", [".env", ".runtime/private", "link"])
+def test_git_staging_checks_paths_and_links_even_when_export_ignored(settings, bad_path):
+    root = settings.root
+    git(root, "init", "-b", "main")
+    git(root, "config", "user.name", "Fixture")
+    git(root, "config", "user.email", "fixture@example.invalid")
+    (root / ".gitattributes").write_text(bad_path + " export-ignore\n")
+    target = root / bad_path
+    target.parent.mkdir(parents=True, exist_ok=True)
+    if bad_path == "link":
+        target.symlink_to("../outside")
+    else:
+        target.write_text("private fixture")
+    git(root, "add", ".gitattributes", bad_path)
+    git(root, "commit", "-m", "unsafe fixture")
+    staged = root / "staged"
+    with pytest.raises(ValueError, match="protected|regular"):
+        SourceUpdater(settings).stage_git(git(root, "rev-parse", "HEAD"), staged)
+    assert not staged.exists()
+
+
+def test_git_staging_bounds_size_before_reading_blobs(settings, monkeypatch):
+    from velocicyber.updates import updater as module
+    monkeypatch.setattr(module, "git", lambda *args: f"100644 blob {'a' * 40} {64 * 1024**2 + 1}\tlarge.bin\0")
+    monkeypatch.setattr(module.subprocess, "run", lambda *a, **kw: pytest.fail("Must reject before reading blobs"))
+    staged = settings.root / "staged"
+    with pytest.raises(ValueError, match="update limit"):
+        SourceUpdater(settings).stage_git(NEW, staged)
+    assert not staged.exists()

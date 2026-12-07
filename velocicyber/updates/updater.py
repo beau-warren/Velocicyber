@@ -123,6 +123,39 @@ class SourceUpdater:
         module.unpack(archive, destination)
         return manifest(destination)
 
+    def stage_git(self, commit, destination):
+        """Stage exact fetched blobs without downloading another full source archive."""
+        if not revision(commit):
+            raise ValueError("Invalid update revision.")
+        files, size = [], 0
+        for row in filter(None, git(self.root, "ls-tree", "-r", "-z", "-l", commit).split("\0")):
+            metadata, name = row.split("\t", 1)
+            mode, kind, object_id, length = metadata.split()
+            path = source_path(name)
+            if mode not in {"100644", "100755"} or kind != "blob":
+                raise ValueError("Source updates require regular files; links and submodules are unsupported.")
+            size += int(length)
+            if len(files) >= 5000 or size > 64 * 1024**2:
+                raise ValueError("Source tree exceeds the update limit.")
+            files.append((path, object_id, int(length), mode))
+        if not {Path("install.sh"), Path("pyproject.toml"), Path("velocicyber/cli.py")} <= {f[0] for f in files}:
+            raise ValueError("Fetched commit is not a complete Velocicyber source tree.")
+        destination.mkdir()
+        for path, object_id, length, mode in files:
+            result = subprocess.run(
+                ["git", "-c", "core.hooksPath=/dev/null", "-C", str(self.root),
+                 "cat-file", "blob", object_id],
+                env=clean_environment(), capture_output=True, timeout=30,
+            )
+            if result.returncode or len(result.stdout) != length:
+                raise RuntimeError("Could not read the fetched source object.")
+            target = destination / path
+            target.parent.mkdir(parents=True, exist_ok=True)
+            with target.open("xb") as output:
+                output.write(result.stdout)
+            target.chmod(0o755 if mode == "100755" else 0o644)
+        return manifest(destination)
+
     def command(self, arguments, folder, log, *, env=None, timeout=600):
         with log.open("ab") as output:
             os.fchmod(output.fileno(), 0o600)
@@ -267,16 +300,18 @@ class SourceUpdater:
             run = self.runtime / "harness-updates" / uuid.uuid4().hex
             run.mkdir(mode=0o700, parents=True)
             source = run / "source"
-            self.notify("Downloading Velocicyber " + plan["target"][:12] + "…")
-            after = self.download(plan["target"], source)
             if kind == "git":
+                self.notify("Fetching Velocicyber " + plan["target"][:12] + "…")
+                self.fetch_git(plan["target"], run)
+                after = self.stage_git(plan["target"], source)
                 before = {}
                 for name in filter(None, git(self.root, "ls-files", "-z").split("\0")):
                     path = self.root / source_path(name)
                     before[name] = {"sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
                                     "mode": path.stat().st_mode & 0o777}
-                self.fetch_git(plan["target"], run)
             else:
+                self.notify("Downloading Velocicyber " + plan["target"][:12] + "…")
+                after = self.download(plan["target"], source)
                 before = self.download(plan["installed"], run / "baseline")
             self.check_files(before, after)
             changed_dependencies = self.validate(source, run)
