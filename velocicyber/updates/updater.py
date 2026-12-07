@@ -16,6 +16,7 @@ import httpx
 
 from velocicyber.engine.installation import engine_lease
 from velocicyber.engine.sessions import private_write
+from velocicyber.providers import github
 from velocicyber.updates.source import (
     API,
     REMOTE,
@@ -75,33 +76,47 @@ class SourceUpdater:
         if not revision(commit):
             raise ValueError("Invalid update revision.")
         archive = destination.with_suffix(".tar.gz")
-        url = API + "/tarball/" + commit
-        headers = github_headers(self.settings)
-        with httpx.Client(timeout=httpx.Timeout(60, connect=15), follow_redirects=False, transport=transport) as client:
-            for _ in range(4):
-                with client.stream("GET", url, headers=headers) as response:
-                    if response.is_redirect:
-                        next_url = str(response.url.join(response.headers["Location"]))
-                        parsed = urlsplit(next_url)
-                        if (parsed.scheme != "https" or parsed.hostname not in {"api.github.com", "codeload.github.com"}
-                                or parsed.username or parsed.password or parsed.port not in {None, 443}):
-                            raise ValueError("Unexpected source-download redirect.")
-                        url = next_url
-                        if parsed.hostname != "api.github.com":
-                            headers = {k: v for k, v in headers.items() if k != "Authorization"}
-                        continue
-                    if response.status_code != 200:
-                        raise RuntimeError(f"Source download failed (HTTP {response.status_code}); check GitHub access.")
-                    size = 0
-                    with archive.open("xb") as output:
-                        for chunk in response.iter_bytes():
-                            size += len(chunk)
-                            if size > 16 * 1024**2:
-                                raise ValueError("Source archive exceeds the download limit.")
-                            output.write(chunk)
-                    break
-            else:
-                raise ValueError("Too many source-download redirects.")
+        for attempt in range(len(github.RETRY_DELAYS) + 1):
+            created = False
+            try:
+                url = API + "/tarball/" + commit
+                headers = github_headers(self.settings)
+                with httpx.Client(timeout=httpx.Timeout(60, connect=15), follow_redirects=False, transport=transport) as client:
+                    for _ in range(4):
+                        with client.stream("GET", url, headers=headers) as response:
+                            if response.is_redirect:
+                                next_url = str(response.url.join(response.headers["Location"]))
+                                parsed = urlsplit(next_url)
+                                if (parsed.scheme != "https" or parsed.hostname not in {"api.github.com", "codeload.github.com"}
+                                        or parsed.username or parsed.password or parsed.port not in {None, 443}):
+                                    raise ValueError("Unexpected source-download redirect.")
+                                url = next_url
+                                if parsed.hostname != "api.github.com":
+                                    headers = {k: v for k, v in headers.items() if k != "Authorization"}
+                                continue
+                            if response.status_code != 200:
+                                raise RuntimeError(f"Source download failed (HTTP {response.status_code}); check GitHub access.")
+                            size = 0
+                            with archive.open("xb") as output:
+                                created = True
+                                for chunk in response.iter_bytes():
+                                    size += len(chunk)
+                                    if size > 16 * 1024**2:
+                                        raise ValueError("Source archive exceeds the download limit.")
+                                    output.write(chunk)
+                            break
+                    else:
+                        raise ValueError("Too many source-download redirects.")
+                break
+            except (httpx.HTTPError, TimeoutError) as exc:
+                # Remove only our incomplete archive, never a pre-existing file.
+                if created:
+                    archive.unlink(missing_ok=True)
+                delay = github.retry_delay(exc, attempt)
+                if delay is None:
+                    raise
+                self.notify(f"GitHub source download interrupted; retrying ({attempt + 2}/3)…")
+                github.sleep(delay)
         spec = importlib.util.spec_from_file_location("source_bootstrap", self.root / "bootstrap.py")
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)

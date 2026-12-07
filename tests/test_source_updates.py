@@ -33,7 +33,11 @@ async def test_source_checks_once_and_private_token_is_not_cached(settings, remo
         requests.append(request)
         assert request.headers["Authorization"] == "Bearer fixture_github_key"
         assert request.url.host == "api.github.com"
-        return httpx.Response(200, json={"sha": NEW} if request.url.path.endswith("/main") else {"status": remote_status})
+        if "/compare/" in request.url.path:
+            assert dict(request.url.params) == {"per_page": "1", "page": "2"}
+        else:
+            assert request.url.path.endswith("/git/ref/heads/main")
+        return httpx.Response(200, json={"object": {"sha": NEW}} if request.url.path.endswith("/main") else {"status": remote_status})
 
     checker = SourceChecker(settings)
     await checker.check(transport=httpx.MockTransport(respond))
@@ -51,7 +55,7 @@ async def test_identical_source_needs_only_one_request_and_new_install_invalidat
 
     def respond(request):
         calls.append(request)
-        return httpx.Response(200, json={"sha": OLD})
+        return httpx.Response(200, json={"object": {"sha": OLD}})
 
     checker = SourceChecker(settings)
     await checker.check(transport=httpx.MockTransport(respond))
@@ -68,7 +72,7 @@ async def test_failed_private_access_is_explicit_and_preserves_known_update(sett
     assert "GITHUB_API" in checker.details()
     checker = SourceChecker(settings)
     await checker.check(transport=httpx.MockTransport(lambda r: httpx.Response(
-        200, json={"sha": NEW} if r.url.path.endswith("/main") else {"status": "ahead"})))
+        200, json={"object": {"sha": NEW}} if r.url.path.endswith("/main") else {"status": "ahead"})))
     checker = SourceChecker(settings)
     await checker.check(transport=httpx.MockTransport(lambda _: httpx.Response(503)))
     assert checker.indicator()[0] == "UPDATE AVAILABLE" and "failed" in checker.details()

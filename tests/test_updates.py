@@ -85,7 +85,7 @@ async def test_checks_once_per_launch_despite_recent_cache_or_elapsed_time(
 
 
 @pytest.mark.parametrize("failure", ["offline", "rate-limit", "malformed", "empty"])
-async def test_failed_check_is_amber_and_cached(update_settings, failure):
+async def test_failed_check_is_amber_and_cached(update_settings, failure, monkeypatch):
     calls = []
 
     def request(request):
@@ -96,16 +96,20 @@ async def test_failed_check_is_amber_and_cached(update_settings, failure):
             return httpx.Response(403, json={"message": "rate limited"})
         return httpx.Response(200, json={} if failure == "malformed" else [])
 
+    from unittest.mock import AsyncMock
+
+    monkeypatch.setattr("velocicyber.providers.github.async_sleep", AsyncMock())
     transport = httpx.MockTransport(request)
     checker = UpdateChecker(update_settings)
     await checker.check(transport=transport)
     assert checker.indicator() == ("UPDATE CHECK FAILED", "yellow")
     await checker.check(transport=transport)
-    assert len(calls) == 2  # No automatic retry during this launch.
+    expected = 6 if failure == "offline" else 2
+    assert len(calls) == expected  # No new check; only bounded retries within the first one.
     restored = UpdateChecker(update_settings)
     await restored.check(transport=transport)
     assert restored.indicator() == ("UPDATE CHECK FAILED", "yellow")
-    assert len(calls) == 4  # Reopening retries even a recent cached failure.
+    assert len(calls) == expected * 2  # Reopening retries even a recent cached failure.
 
 
 async def test_advisory_failure_cannot_look_fully_current(update_settings):
