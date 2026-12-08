@@ -138,6 +138,20 @@ def test_unreviewable_calls_never_reach_approval(gate, change):
     assert not records(gate)
 
 
+@pytest.mark.parametrize(("content", "reason"), [
+    (None, "no plain-text purpose"),
+    ("  ", "no plain-text purpose"),
+    ("x" * 8001, "exceeded 8,000 characters"),
+])
+def test_purpose_pause_identifies_unreleased_call(gate, content, reason):
+    reply = proposal()
+    reply["content"] = content
+    with pytest.raises(ReviewStopped, match=reason) as error:
+        gate.stage(reply, request())
+    assert "This call was blocked before execution." in str(error.value)
+    assert gate.pending is None and not records(gate)
+
+
 def test_approval_is_durable_exact_and_never_reusable(gate):
     reply = proposal()
     action_id = gate.stage(reply, request())

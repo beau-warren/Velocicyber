@@ -110,8 +110,16 @@ class ReviewGate:
         if function.get("name") not in TOOLS & allowed:
             raise ReviewStopped("This tool is not supported in assessment modes. Nothing was executed.")
         summary = reply.get("content")
-        if not isinstance(summary, str) or not summary.strip() or len(summary) > 8000:
-            raise ReviewStopped("The model must provide a short purpose beside its single tool call. Nothing was executed.")
+        if not isinstance(summary, str) or not summary.strip():
+            raise ReviewStopped(
+                "The tool call had no plain-text purpose in the model's message. "
+                "This call was blocked before execution. Check the journal for earlier actions."
+            )
+        if len(summary) > 8000:
+            raise ReviewStopped(
+                "The purpose exceeded 8,000 characters. "
+                "This call was blocked before execution. Check the journal for earlier actions."
+            )
         try:
             arguments = json.loads(function["arguments"])
         except (ValueError, KeyError, TypeError):
