@@ -1170,7 +1170,13 @@ async def test_mog_selection_filters_separately_and_shows_single_gpu_guidance(se
     settings.options["LOCAL_MODEL_OPTIONS"] = ",".join((CYBER_FROST_REPO, MOG_SEC_REPO))
     app = VelocicyberApp(settings)
     async with app.run_test(size=(80, 24)) as pilot:
-        await pilot.press("backslash", *"local", "enter", *"m.o.g.", "enter")
+        await pilot.press("backslash", *"local", "enter")
+        field = app.screen.query_one("#menu-filter", Input)
+        for query in ("m.o.g.", "Blackfrost MOG"):
+            field.value = query
+            await pilot.pause()
+            assert str(app.screen.query_one(OptionList).highlighted_option.prompt) == MOG_SEC_REPO
+        await pilot.press("enter")
         assert settings.local_model != MOG_SEC_REPO and app.gpu._client is None
         assert app.screen.id == "mog-context"
         await pilot.press(*"64k", "enter", *"more", "enter")

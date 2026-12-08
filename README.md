@@ -175,7 +175,7 @@ during an active upload. See [model staging](docs/usage.md#first-session) for de
 | --- | --- | --- | --- |
 | **![Normal Mode](assets/docs/modes/normal.svg)** | Everyday coding with any supported model | The agent can continue between actions. You can enable Qwen, Granite or CyberSeek to monitor scope. | Optional (off by default) |
 | [**![Cautious & Professional Mode](assets/docs/modes/cautious-professional.svg)**](docs/modes.md#cautious--professional-mode) | Planned assessments where you want to review each step | CyberSeek reviews the proposed code and summary. You decide whether to run each action. | Required |
-| [**![Emergency Response Mode](assets/docs/modes/emergency-response.svg)**](docs/modes.md#emergency-response-mode) | Live incidents using an eligible Lambda model | Actions run one at a time without waiting for your approval. CyberSeek monitors scope and can stop ongoing work, but an action may finish before its review. | Required |
+| [**![Emergency Response Mode](assets/docs/modes/emergency-response.svg)**](docs/modes.md#emergency-response-mode) | Live incidents using M.O.G. (64K or 1M), Cyber-Frost 35B, SAGE or Ergo on Lambda | Actions run one at a time without waiting for your approval. CyberSeek monitors scope and can stop ongoing work, but an action may finish before its review. | Required |
 
 Both assessment workflows lock the sandbox and enforce the authorized UTC window.
 You verify each target before sending assessment traffic. See the

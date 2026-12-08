@@ -111,7 +111,11 @@ class Menu(ModalScreen):
         matches, shown_groups = [], set()
         for index, (_, label) in enumerate(self.options):
             group = self.groups.get(index)
-            if not all(word in f"{group or ''} {label}".lower() for word in words):
+            searchable = f"{group or ''} {label}".lower()
+            if self.id == "local-models" and "." in label:
+                # Keep the exact repo searchable and accept undotted names such as MOG.
+                searchable += " " + label.lower().replace(".", "")
+            if not all(word in searchable for word in words):
                 continue
             if group and group not in shown_groups:
                 matches.append(Option(f"── {group} ──", disabled=True))

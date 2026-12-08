@@ -31,7 +31,9 @@ An action may complete before a verdict; stopping cannot undo it. CyberSeek is a
 reactive scope keeper, not an automatic execution approver. The operator supplies
 clarification when required facts or authorization are missing.
 
-Select an eligible coding model first, then `/Modes → Emergency Response`.
+In `/local & cloud models`, search for `MOG` or `M.O.G.` to find both context profiles.
+Enter `/Modes → Emergency Response` once an eligible Lambda model is active as the
+coding model. Staging a model for a future GPU launch leaves the current coding model active.
 Eligible choices are **MOG** (both context profiles), **Cyber-Frost-35B**, **SAGE**,
 and **Ergo**, all served on Lambda GPUs. These are reviewed MoE choices plus
 **MOG, an explicit dense-model exception**. Hardware requirements and loading times
