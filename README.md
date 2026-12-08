@@ -31,12 +31,28 @@
 
 Velocicyber is a terminal coding harness for authorized red-team, blue-team,
 and security research. It pairs one coding agent with a human operator and an
-optional local scope observer. The primary target is a **Raspberry Pi 5 with
+optional scope observer. The primary target is a **Raspberry Pi 5 with
 16 GB RAM running 64-bit Linux**.
 
 Model availability and live validation vary by provider and serving profile.
 See [model setup](docs/models.md) and each model's **More Details** menu before
 choosing hardware.
+
+<a name="modes"></a>
+
+## ![Assessment modes](assets/docs/headings/h1-assessment-modes.svg)
+
+Choose a mode from `/Modes`.
+
+| Mode | When to use it | Execution and scope review | Journal |
+| --- | --- | --- | --- |
+| **![Normal Mode](assets/docs/modes/normal.svg)** | Everyday coding with any supported model | The agent can continue between actions. You can enable Qwen, Granite or CyberSeek to monitor scope. | Optional (off by default) |
+| [**![Cautious & Professional Mode](assets/docs/modes/cautious-professional.svg)**](docs/modes.md#cautious--professional-mode) | Planned assessments where you want to review each step | CyberSeek reviews the proposed code and summary. You decide whether to run each action. | Required |
+| [**![Emergency Response Mode](assets/docs/modes/emergency-response.svg)**](docs/modes.md#emergency-response-mode) | Live incidents using an eligible Lambda model | Actions run one at a time without waiting for your approval. CyberSeek monitors scope and can stop ongoing work, but an action may finish before its review. | Required |
+
+Both assessment workflows lock the sandbox and enforce the authorized UTC window.
+You verify each target before sending assessment traffic. See the
+[mode guide](docs/modes.md) for model eligibility, network exceptions and journal recovery.
 
 <a name="capabilities"></a>
 
@@ -53,8 +69,6 @@ choosing hardware.
   receive notices when context compaction occurs.
 - Choose an isolated workspace or open filesystem access using your
   Linux account's permissions.
-- Use Qwen, Granite or CyberSeek for reactive scope observation in **![Normal Mode](assets/docs/modes/normal.svg)**.
-  **![Cautious & Professional Mode](assets/docs/modes/cautious-professional.svg)** requires CyberSeek advice before your execution approval.
 - Collect and prepare main-agent and sentinel data, with optional manual or
   automatic publication to separate Hugging Face datasets you configure.
 - Check harness and engine releases on launch. Optionally install tested repo
@@ -74,16 +88,6 @@ Closed mode uses Linux Bubblewrap to hide personal files and harness credentials
 from the engine and its tools, alongside the engine's write/network restrictions.
 It requires working user namespaces and fails closed if isolation is unavailable.
 Open mode grants access using your Linux account's permissions.
-[**Cautious & Professional Mode**](docs/modes.md) adds per-action approval, a locked sandbox,
-and verified assessment HTTP identity with individually approved network exceptions.
-CyberSeek automatically reviews proposed actions and recommends next steps in this mode;
-you approve execution. Other sentinel models are unavailable in this mode. Model judgments can be wrong.
-
-[**![Emergency Response Mode](assets/docs/modes/emergency-response.svg)**](docs/modes.md#emergency-response-mode)
-keeps the assessment controls and journal, runs sequential actions without approval
-pauses, and uses CyberSeek as a reactive scope sentinel. Setup prefills the UTC-date
-reference and start time; you supply the authorized end and identity. Coding choices
-are Lambda-hosted MoEs plus MOG; Pi CPU coding models are excluded in this mode.
 
 See [Security boundaries](SECURITY.md#runtime-boundaries) for current protections,
 privacy considerations, and known limitations.
@@ -157,9 +161,7 @@ Revisit skipped setup with `/setup` (or `./velocicyber.sh setup` in a terminal).
 
 Type `/` and a command name to filter the menu. Submenus use the same filtering
 style. In **Normal Mode**, activating a model from the home screen starts a new
-conversation; use `/resume` to reopen saved history. Switching models in
-**Cautious & Professional Mode** retains the assessment and its approval requirements.
-**Emergency Response Mode** also retains its assessment and restricts choices to eligible models.
+conversation; use `/resume` to reopen saved history. Switching eligible models during an assessment preserves the assessment.
 The dashboard identifies the active model.
 `/local` remains a shortcut for `/local & cloud models`.
 You can stage a cloud model while a GPU boots or terminates; choices stay locked
@@ -172,7 +174,7 @@ during an active upload. See [model staging](docs/usage.md#first-session) for de
 | `/new`, `/resume`, `/home` | Start, resume, or return to the main menu |
 | `/queue` | Inspect, pause, resume, or clear queued prompts |
 | `/journal` | Turn the session journal ON/OFF, or CLEAR it after confirmation |
-| `/Modes` | Choose **Normal Mode**, **Cautious & Professional Mode**, or **Emergency Response Mode**; manage assessment verification |
+| `/Modes` | [Choose a mode](#modes) or verify an assessment target |
 | `/sandbox` | Select an isolated workspace or open access with your account permissions |
 | `/sentinel` | Select Qwen, Granite or CyberSeek, turn ON/OFF, or edit `/SCOPE` |
 | `/data-collection`, `/upload-perms` | Control collection, manual/automatic uploads and data retention |
@@ -184,11 +186,9 @@ Optional [activity journals](docs/usage.md#activity-journals) record attempts an
 results as they happen, with a short model summary after completed turns.
 `/journal` starts OFF; ON uses extra tokens. CLEAR resets only the current journal,
 keeps its ON/OFF setting, and preserves conversation history and original logs.
-**Cautious & Professional Mode** and **Emergency Response Mode** require a journal and reset it on confirmed activation,
-and keep OFF/CLEAR locked until you leave that assessment. The journal includes
-its approved scope text and SHA-256 checksum; setup displays the full scope before
-confirmation. Its identity and mode are restored through `/resume`; see the
-[assessment workflow](docs/modes.md).
+Starting an assessment resets its journal and locks OFF/CLEAR. The journal
+records the approved scope and its SHA-256 checksum. Use `/resume` to restore
+the assessment identity and mode.
 
 Enter queues a prompt while the agent is busy. **Ctrl+X** stops the current task
 and pauses the queue. Use `/quit` for normal shutdown; after a crash or power
