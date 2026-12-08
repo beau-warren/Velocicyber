@@ -9,6 +9,10 @@ Choose a mode from `/Modes` to match the pace and oversight your assessment need
 
 **Normal Mode** keeps the existing workflow.
 
+Both assessment modes require a plain-text purpose alongside each tool call. If
+a proposal fails this check, that call is blocked before execution. The journal
+shows which earlier actions ran and their reported results.
+
 <a name="emergency-response-mode"></a>
 
 ## ![Emergency Response Mode](../assets/docs/headings/h2-emergency-response-mode.svg)
