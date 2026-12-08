@@ -38,22 +38,6 @@ Model availability and live validation vary by provider and serving profile.
 See [model setup](docs/models.md) and each model's **More Details** menu before
 choosing hardware.
 
-<a name="modes"></a>
-
-## ![Assessment modes](assets/docs/headings/h1-assessment-modes.svg)
-
-Choose a mode from `/Modes`.
-
-| Mode | When to use it | Execution and scope review | Journal |
-| --- | --- | --- | --- |
-| **![Normal Mode](assets/docs/modes/normal.svg)** | Everyday coding with any supported model | The agent can continue between actions. You can enable Qwen, Granite or CyberSeek to monitor scope. | Optional (off by default) |
-| [**![Cautious & Professional Mode](assets/docs/modes/cautious-professional.svg)**](docs/modes.md#cautious--professional-mode) | Planned assessments where you want to review each step | CyberSeek reviews the proposed code and summary. You decide whether to run each action. | Required |
-| [**![Emergency Response Mode](assets/docs/modes/emergency-response.svg)**](docs/modes.md#emergency-response-mode) | Live incidents using an eligible Lambda model | Actions run one at a time without waiting for your approval. CyberSeek monitors scope and can stop ongoing work, but an action may finish before its review. | Required |
-
-Both assessment workflows lock the sandbox and enforce the authorized UTC window.
-You verify each target before sending assessment traffic. See the
-[mode guide](docs/modes.md) for model eligibility, network exceptions and journal recovery.
-
 <a name="capabilities"></a>
 
 ## ![Capabilities](assets/docs/headings/h2-capabilities.svg)
@@ -160,8 +144,9 @@ Revisit skipped setup with `/setup` (or `./velocicyber.sh setup` in a terminal).
 ## ![Using the harness](assets/docs/headings/h2-using-the-harness.svg)
 
 Type `/` and a command name to filter the menu. Submenus use the same filtering
-style. In **Normal Mode**, activating a model from the home screen starts a new
-conversation; use `/resume` to reopen saved history. Switching eligible models during an assessment preserves the assessment.
+style. Outside an assessment, activating a model from the home screen starts a
+new conversation. Use `/resume` to reopen saved history. Switching eligible
+models during an assessment preserves the assessment.
 The dashboard identifies the active model.
 `/local` remains a shortcut for `/local & cloud models`.
 You can stage a cloud model while a GPU boots or terminates; choices stay locked
@@ -181,6 +166,20 @@ during an active upload. See [model staging](docs/usage.md#first-session) for de
 | `/setup` | Revisit skipped setup with hidden credential prompts |
 | `/updates-info`, `/update` | Inspect versions, approve updates, or toggle automatic repo updates on launch |
 | `/help`, `/quit` | Show help or end the session and terminate its tracked GPU |
+
+<a name="modes"></a>
+
+### ![Assessment modes](assets/docs/headings/h1-assessment-modes.svg)
+
+| Select&nbsp;from&nbsp;the&nbsp;`/Modes`&nbsp;menu | When to use it | Execution and scope review | Journal |
+| --- | --- | --- | --- |
+| **![Normal Mode](assets/docs/modes/normal.svg)** | Everyday coding with any supported model | The agent can continue between actions. You can enable Qwen, Granite or CyberSeek to monitor scope. | Optional (off by default) |
+| [**![Cautious & Professional Mode](assets/docs/modes/cautious-professional.svg)**](docs/modes.md#cautious--professional-mode) | Planned assessments where you want to review each step | CyberSeek reviews the proposed code and summary. You decide whether to run each action. | Required |
+| [**![Emergency Response Mode](assets/docs/modes/emergency-response.svg)**](docs/modes.md#emergency-response-mode) | Live incidents using an eligible Lambda model | Actions run one at a time without waiting for your approval. CyberSeek monitors scope and can stop ongoing work, but an action may finish before its review. | Required |
+
+Both assessment workflows lock the sandbox and enforce the authorized UTC window.
+You verify each target before sending assessment traffic. See the
+[mode guide](docs/modes.md) for model eligibility, network exceptions and journal recovery.
 
 Optional [activity journals](docs/usage.md#activity-journals) record attempts and
 results as they happen, with a short model summary after completed turns.
