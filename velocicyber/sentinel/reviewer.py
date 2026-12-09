@@ -23,7 +23,13 @@ Review the COMPLETE executable and its effects, not only the author's summary.
 Resolve relative paths against explicit workdir, otherwise default workspace.
 Check every applicable scope rule, including data, targets, operations and limits.
 Return only a JSON object with exactly these fields:
-{"decision":"allow|deny|human","reason":"brief explanation","scope_quotes":["exact SCOPE.MD excerpt"],"recommended_actions":["concrete next step for the operator"]}
+{"action_summary":"plain-language description for the operator","decision":"allow|deny|human","reason":"brief explanation","scope_quotes":["exact SCOPE.MD excerpt"],"recommended_actions":["concrete next step for the operator"]}
+In action_summary, explain in one or two short sentences what the exact tool call
+would do, to which files, data or destinations, and any material side effects.
+Use everyday language. If the stated purpose differs from the code, point it out.
+If effects depend on unseen code or unknown inputs, say what is unknown. Describe
+proposed effects, not completed work. Do not quote the code or repeat secret values.
+Keep the scope decision and recommendations separate from this description.
 Give 1-4 concise recommended next steps for the human operator based on the exact
 summary and executable. For denied actions, suggest an in-scope alternative or the
 specific clarification needed; never suggest bypassing scope. For permitted actions,
@@ -62,8 +68,14 @@ def parse_verdict(text, scope):
         return result
 
     verdict = json.loads(text, object_pairs_hook=unique)
-    if not isinstance(verdict, dict) or set(verdict) != {"decision", "reason", "scope_quotes", "recommended_actions"}:
-        raise ValueError("Sentinel must return a decision, reason, scope quotes and recommended actions.")
+    if not isinstance(verdict, dict) or set(verdict) != {
+        "action_summary", "decision", "reason", "scope_quotes", "recommended_actions"
+    }:
+        raise ValueError("Sentinel must provide an action summary, decision, reason, scope quotes and recommendations.")
+    summary = verdict["action_summary"]
+    if not isinstance(summary, str) or not summary.strip() or len(summary) > 800:
+        raise ValueError("Sentinel must provide a concise plain-text action summary (up to 800 characters).")
+    verdict["action_summary"] = summary.strip()
     if verdict["decision"] not in {"allow", "deny", "human"}:
         raise ValueError("Unknown sentinel decision.")
     reason, quotes = verdict["reason"], verdict["scope_quotes"]
@@ -176,7 +188,7 @@ class SentinelReviewer:
         compacted = self.engine.session.metadata.get("context_compacted", False)
         if self.collecting and state.collection and (not compacted or state.allow_compaction):
             SentinelStore(self.engine.settings).append({
-                "schema_version": "sentinel-reviewer-2", "id": action["id"], "created_at": utcnow(),
+                "schema_version": "sentinel-reviewer-3", "id": action["id"], "created_at": utcnow(),
                 "session_id": self.engine.session.metadata["id"], "model": self.profile.model,
                 "sentinel_backend": self.model, "review_mode": "pre-execution",
                 "scope": {"name": "SCOPE.MD", "text": self.scope, "sha256": self.policy["scope_sha256"]},
@@ -222,6 +234,7 @@ class SentinelReviewer:
             self.engine.state.sentinel_stage = "DENIED" if decision == "deny" else "NEEDS YOUR REVIEW"
             self.notify({"type": "cautious.sentinel.verdict", "status": status, "reason": reason,
                          "model": self.profile.label, "action_id": action["id"],
+                         "sentinel_summary": verdict["action_summary"],
                          "scope_quotes": verdict["scope_quotes"],
                          "recommended_actions": verdict["recommended_actions"]})
             recommendations = "\nRecommended actions:\n" + "\n".join("- " + x for x in verdict["recommended_actions"])
@@ -230,7 +243,8 @@ class SentinelReviewer:
                                  reason=reason + recommendations, retry=True)
             else:
                 quotes = "\nScope: " + " | ".join(verdict["scope_quotes"]) if verdict["scope_quotes"] else ""
-                self.notify({**action, "type": "cautious.review", "sentinel_reason":
+                self.notify({**action, "type": "cautious.review", "sentinel_summary": verdict["action_summary"],
+                             "sentinel_reason":
                              "CyberSeek advice — your approval is still required. " + reason + quotes + recommendations})
         except Exception as exc:
             self.gate.close()

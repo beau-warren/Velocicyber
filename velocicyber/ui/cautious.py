@@ -182,7 +182,7 @@ class ActionReview(ModalScreen):
     ActionReview { align: center middle; background: #000000 85%; }
     ActionReview > Vertical { width: 96%; height: 94%; border: solid #00cfff; background: #000000; padding: 0 1; }
     ActionReview Label { height: auto; color: #39ff14; }
-    ActionReview #action-summary { height: auto; max-height: 30%; color: #ff39c8; }
+    ActionReview #action-summary { height: 33%; min-height: 3; color: #ff39c8; }
     ActionReview TextArea { height: 1fr; background: #000000; color: #d0d0d0; border: solid #39ff14; }
     ActionReview #action-digest { height: auto; color: #00cfff; }
     ActionReview Horizontal { height: 3; }
@@ -199,8 +199,11 @@ class ActionReview(ModalScreen):
             yield Label(LABEL + " · " + self.reference, markup=False)
             yield Label("Proposed action — has not executed. Review the purpose AND all arguments.", markup=False)
             with VerticalScroll(id="action-summary"):
-                summary = visible(self.action["summary"])
-                yield Static(summary, markup=False)
+                if self.action.get("sentinel_summary"):
+                    yield Static("CyberSeek summary\n" + visible(self.action["sentinel_summary"]),
+                                 id="sentinel-summary", markup=False)
+                yield Static("Coding model’s stated purpose\n" + visible(self.action["summary"]),
+                             id="coding-purpose", markup=False)
                 if self.action.get("sentinel_reason"):
                     yield Static(visible(self.action["sentinel_reason"]), id="sentinel-advice", markup=False)
             yield TextArea(json.dumps(self.action["call"], indent=2),

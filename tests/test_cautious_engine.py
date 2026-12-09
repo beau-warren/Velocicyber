@@ -328,7 +328,7 @@ def test_setup_storage_failure_never_reopens_normal_execution(settings, identity
 async def test_api_model_change_still_requires_visible_human_approval_for_file_creation(
     settings, native_engine, identity, monkeypatch, cautious_ready, approved, provider_stream
 ):
-    from textual.widgets import TextArea
+    from textual.widgets import Static, TextArea
 
     from velocicyber.ui.app import VelocicyberApp
     from velocicyber.ui.cautious import ActionReview
@@ -409,7 +409,10 @@ async def test_api_model_change_still_requires_visible_human_approval_for_file_c
             await asyncio.wait_for(staged.wait(), 25)
             await pilot.pause()
             assert isinstance(app.screen, ActionReview)
-            assert app.screen.action["summary"] == summary
+            explanation = app.screen.query_one("#sentinel-summary", Static)
+            assert explanation.render().plain == "CyberSeek summary\nThe fixture call would update a workspace file."
+            assert app.screen.query_one("#coding-purpose", Static).render().plain.endswith(summary)
+            assert explanation.region.y < app.screen.query_one("#action-code", TextArea).region.y
             assert "approved.txt" in app.screen.query_one("#action-code", TextArea).text
             assert not target.exists() and not task.done() and len(requests) == 1
             await pilot.click("#action-approve" if approved else "#action-reject")

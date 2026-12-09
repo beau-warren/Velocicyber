@@ -174,7 +174,7 @@ during an active upload. See [model staging](docs/usage.md#first-session) for de
 | Select&nbsp;from&nbsp;the&nbsp;`/Modes`&nbsp;menu | When to use it | Execution and scope review | Journal |
 | --- | --- | --- | --- |
 | **![Normal Mode](assets/docs/modes/normal.svg)** | Everyday coding with any supported model | The agent can continue between actions. You can enable Qwen, Granite or CyberSeek to monitor scope. | Optional (off by default) |
-| [**![Cautious & Professional Mode](assets/docs/modes/cautious-professional.svg)**](docs/modes.md#cautious--professional-mode) | Planned assessments where you want to review each step | CyberSeek reviews the proposed code and summary. You decide whether to run each action. | Required |
+| [**![Cautious & Professional Mode](assets/docs/modes/cautious-professional.svg)**](docs/modes.md#cautious--professional-mode) | Planned assessments where you want to review each step | CyberSeek explains what the proposed code would do and checks its scope. You decide whether to run it. | Required |
 | [**![Emergency Response Mode](assets/docs/modes/emergency-response.svg)**](docs/modes.md#emergency-response-mode) | Live incidents using M.O.G. (64K or 1M), Cyber-Frost 35B, SAGE or Ergo on Lambda | Actions run one at a time without waiting for your approval. CyberSeek monitors scope and can stop ongoing work, but an action may finish before its review. | Required |
 
 Both assessment workflows lock the sandbox and enforce the authorized UTC window.
