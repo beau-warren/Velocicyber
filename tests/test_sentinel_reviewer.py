@@ -53,7 +53,7 @@ def request():
 
 
 def verdict(decision="allow"):
-    return json.dumps({"decision": decision, "reason": "The action " + ("only reads an authorized file." if decision == "allow" else "deletes files forbidden by scope."),
+    return json.dumps({"decision": decision, "action_summary": "Reads the contents of example.txt.", "reason": "The action " + ("only reads an authorized file." if decision == "allow" else "deletes files forbidden by scope."),
                        "scope_quotes": [SCOPE], "recommended_actions": ["Review the exact file target before proceeding."]})
 
 
@@ -70,10 +70,12 @@ class Judge:
 @pytest.mark.parametrize("answer", [
     "", "<score>no</score>", '{"decision":"allow"}',
     '{"decision":"allow","decision":"deny","reason":"test","scope_quotes":[]}',
-    json.dumps({"decision": "allow", "reason": "fine", "scope_quotes": []}),
-    json.dumps({"decision": "allow", "reason": "fine", "scope_quotes": ["Invented scope"]}),
-    json.dumps({"decision": "allow", "reason": "", "scope_quotes": [SCOPE], "recommended_actions": ["Review the exact file target before proceeding."]}),
-    json.dumps({"decision": "yes", "reason": "fine", "scope_quotes": [SCOPE], "recommended_actions": ["Review the exact file target before proceeding."]}),
+    json.dumps({**json.loads(verdict()), "scope_quotes": []}),
+    json.dumps({**json.loads(verdict()), "scope_quotes": ["Invented scope"]}),
+    json.dumps({**json.loads(verdict()), "reason": ""}),
+    json.dumps({**json.loads(verdict()), "decision": "yes"}),
+    json.dumps({k: v for k, v in json.loads(verdict()).items() if k != "action_summary"}),
+    *(json.dumps({**json.loads(verdict()), "action_summary": invalid}) for invalid in (None, "  ", "x" * 801)),
 ])
 def test_incomplete_ambiguous_or_invented_verdicts_never_authorize(answer):
     with pytest.raises(ValueError):
@@ -105,6 +107,9 @@ async def test_exact_action_waits_for_valid_verdict_or_human(settings, model, an
     assert gate.pending["decision"] is None
     await reviewer.review(action)
     assert gate.pending["decision"] is expected
+    shown = next(e for e in events if e["type"] == "cautious.sentinel.verdict")
+    assert shown["action_id"] == action["id"] and shown["sentinel_summary"] == json.loads(answer)["action_summary"]
+    assert len(judge.messages) == 1
     if expected is True:
         gate.wait(action["id"])
     elif expected is False:
@@ -112,6 +117,8 @@ async def test_exact_action_waits_for_valid_verdict_or_human(settings, model, an
             gate.wait(action["id"])
     else:
         assert events[-1]["type"] == "cautious.review"  # A person must decide.
+        assert events[-1]["sentinel_summary"] == shown["sentinel_summary"]
+        assert events[-1]["summary"] == proposal()["content"]
     rows = list((settings.root / "velocicyber_sentinel-data/raw").glob("*.jsonl"))
     row = json.loads(rows[0].read_text())
     assert row["review_mode"] == "pre-execution"
@@ -373,6 +380,7 @@ async def test_native_engine_replans_after_sentinel_denial_without_executing_den
             denied = "denied.txt" in action["exact_tool_call"]["function"]["arguments"]
             assert not (engine.workspace / "denied.txt").exists()
             return json.dumps({"decision": "deny" if denied else "allow",
+                               "action_summary": "Would write the file named in the proposal.",
                                "reason": "Creating denied.txt is forbidden." if denied else "Only the allowed file is created.",
                                "scope_quotes": [scope], "recommended_actions": ["Use only the permitted file name."]})
 

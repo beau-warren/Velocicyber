@@ -133,7 +133,8 @@ def cautious_ready(settings, monkeypatch):
     """Inert CyberSeek advice for tests that exercise the human approval boundary."""
     async def advise(self, messages):
         scope = messages[0]["content"].split("\n\nSCOPE.MD:\n", 1)[1]
-        return json.dumps({"decision": "allow", "reason": "The fixture action is within its test scope.",
+        return json.dumps({"decision": "allow", "action_summary": "The fixture call would update a workspace file.",
+                           "reason": "The fixture action is within its test scope.",
                            "scope_quotes": [scope],
                            "recommended_actions": ["Review the displayed fixture code before approving."]})
 

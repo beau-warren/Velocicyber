@@ -198,7 +198,11 @@ or changing external systems.
 ### ![Review each action](../assets/docs/headings/h3-review-each-action.svg)
 
 The model must provide a short purpose beside one complete tool invocation.
-The review screen shows that explanation, the exact arguments and a digest.
+For actions sent to CyberSeek, the approval screen opens with **CyberSeek summary**.
+It describes what the exact call would do, what it would affect, and any
+uncertainty or discrepancy with the coding model’s stated purpose. Read it
+alongside the original purpose, scope advice and exact arguments. Network uses
+and interactive input go directly to the operator for review.
 **Approve once** permits only that invocation; **Reject / stop**, Esc or Ctrl+X
 does not approve it. Missing explanations, parallel tool calls, unsupported tools
 and sandbox escalation are blocked. A running execution must be polled before
