@@ -11,6 +11,7 @@ import warnings
 from datetime import datetime, timezone
 from pathlib import Path
 
+from velocicyber.cautious.github_source import SOURCE_TOKEN_KEY, validate_source_token
 from velocicyber.config import Settings
 from velocicyber.datasets.pipeline import Scrubber
 from velocicyber.desktop import desktop_directory, install_shortcut
@@ -28,6 +29,7 @@ CREDENTIALS = (
     ("ADVERSARIAL_API", "Adverserial.ai API key"),
     ("HUGGINGFACE_API", "Hugging Face dataset-upload token (write)"),
     (READ_TOKEN_KEY, "Hugging Face model-download token (read-only)"),
+    (SOURCE_TOKEN_KEY, "GitHub source token (optional, Contents read-only)"),
 )
 DATASETS = (
     ("FINETUNING_REPO", "Main LLM fine-tuning dataset"),
@@ -106,6 +108,9 @@ def credential_changes(settings, credentials, secret_fn, *, force=False):
             print("Use a separate Read token, or a fine-grained token with only repository read access.")
             print(TOKEN_SETTINGS_URL + " — checked with Hugging Face before saving or GPU deployment.")
             print("Skip for public, ungated downloads; the dataset-upload token is never a fallback.")
+        if name == SOURCE_TOKEN_KEY:
+            print("Create a fine-grained token at https://github.com/settings/personal-access-tokens/new?contents=read")
+            print("Select the source organization, one repository and Contents: Read-only.")
         while True:
             suffix = "Enter keeps current" if configured else "Enter to skip for now"
             try:
@@ -124,6 +129,12 @@ def credential_changes(settings, credentials, secret_fn, *, force=False):
                         "HUGGINGFACE_API", settings.secrets.get("HUGGINGFACE_API", ""),
                     ))
                 except DownloadTokenError as exc:
+                    print(str(exc))
+                    continue
+            if name == SOURCE_TOKEN_KEY:
+                try:
+                    validate_source_token(value)
+                except ValueError as exc:
                     print(str(exc))
                     continue
             changes[name] = value

@@ -392,3 +392,11 @@ def test_compaction_summary_is_not_mistaken_for_completion_of_running_action(gat
     assert gate.stage(summary, request(), summary_only=True) is None
     with pytest.raises(ReviewStopped, match="still running"):
         gate.stage(summary, request())
+
+def test_suggested_cautious_window_crosses_year_in_utc():
+    from datetime import datetime, timedelta, timezone
+
+    from velocicyber.cautious.identity import cautious_window
+
+    now = datetime(2026, 12, 24, 21, 15, tzinfo=timezone(timedelta(hours=-5)))
+    assert cautious_window(now) == "2026-12-25T02:15:00Z / 2027-01-08T02:15:00Z"

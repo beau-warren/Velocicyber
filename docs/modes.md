@@ -107,6 +107,8 @@ targets, allowed operations and restrictions explicitly.
 
 Enter the company name, contact email, assessment reference (`SEC-YYYYMMDD`),
 source IP addresses, duplicate environment name, and UTC start/end window.
+The suggested window starts now in UTC and ends at the same time 14 days later.
+Edit the dates to match your authorization before confirming.
 Use `YYYY-MM-DDTHH:MMZ / YYYY-MM-DDTHH:MMZ` for the window. All six fields are
 required. Source IPs are declarations; the harness cannot change your actual
 network egress address.
@@ -114,8 +116,8 @@ network egress address.
 **Working with GitHub source.** If the files are already in the workspace, tell
 the agent where to find them. This requires no GitHub credential.
 
-To have the harness fetch a private repository, put a fine-grained token in the
-installation's private `.env` as `GITHUB_SOURCE_TOKEN`. Select the source organization,
+To fetch a private repository, enter a fine-grained token at the hidden **GitHub source token**
+prompt in `/setup`, or set `GITHUB_SOURCE_TOKEN` in the installation’s private `.env`. Select the source organization,
 the single repository and **Contents → Read-only** when creating the token.
 [GitHub’s fine-grained token guide](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens#creating-a-fine-grained-personal-access-token).
 

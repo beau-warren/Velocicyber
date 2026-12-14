@@ -5,7 +5,7 @@ import json
 import re
 import unicodedata
 from dataclasses import asdict, dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from urllib.parse import quote
 
 MODE = "cautious-professional"
@@ -18,6 +18,12 @@ ASSESSMENT_STATES = ASSESSMENT_MODES | {mode + "-pending" for mode in ASSESSMENT
 
 def mode_label(mode):
     return EMERGENCY_LABEL if str(mode).removesuffix("-pending") == EMERGENCY_MODE else LABEL
+
+
+def cautious_window(now=None):
+    start = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
+    end = start + timedelta(weeks=2)
+    return f"{start:%Y-%m-%dT%H:%M:%SZ} / {end:%Y-%m-%dT%H:%M:%SZ}"
 
 
 def emergency_defaults(now=None):

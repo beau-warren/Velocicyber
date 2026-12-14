@@ -116,7 +116,7 @@ def test_first_run_saves_ssh_settings_after_optional_setup(tmp_path, monkeypatch
     key.write_bytes(KEY)
     for name, _ in onboarding.CREDENTIALS:
         monkeypatch.delenv(name, raising=False)
-    assert run_setup(tmp_path, interactive=True, secret_fn=answers("", "", "", ""),
+    assert run_setup(tmp_path, interactive=True, secret_fn=answers("", "", "", "", ""),
                      input_fn=answers("", "", "n", "", "registered-key", "key.pem"))
     values = read_assignments(tmp_path / "Modules.txt")
     assert values["LAMBDA_SSH_KEY_NAME"] == "registered-key"

@@ -251,7 +251,7 @@ def test_first_run_accepts_distinct_tokens_without_enabling_uploads(tmp_path, mo
     monkeypatch.setattr(onboarding, "validate_download_token", lambda token, **kw: checks.append((token, kw)))
     monkeypatch.setattr(onboarding, "desktop_directory", lambda: None)
     answers = iter(["", "", "n", "", ""])
-    secrets = iter(["", "", "upload-private-fixture", "read-private-fixture"])
+    secrets = iter(["", "", "upload-private-fixture", "read-private-fixture", ""])
     assert onboarding.run_setup(tmp_path, interactive=True, input_fn=lambda _: next(answers),
                                 secret_fn=lambda _: next(secrets))
     assert checks == [("read-private-fixture", {"upload_token": "upload-private-fixture"})]
@@ -269,7 +269,7 @@ def test_setup_can_add_the_download_token_after_skipping_it(tmp_path, monkeypatc
     monkeypatch.setattr(onboarding, "desktop_directory", lambda: None)
     checks = []
     monkeypatch.setattr(onboarding, "validate_download_token", lambda token, **kw: checks.append(token))
-    secrets = iter(["", "", "", "read-private-fixture"])
+    secrets = iter(["", "", "", "read-private-fixture", ""])
     answers = iter(["", "", "n", "", ""])
     assert onboarding.run_setup(tmp_path, force=True, interactive=True,
                                 secret_fn=lambda _: next(secrets), input_fn=lambda _: next(answers))

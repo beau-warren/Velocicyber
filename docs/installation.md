@@ -96,12 +96,13 @@ The first launch runs setup before opening the main menu. Every optional item ca
 2. Adverserial.ai API key (hidden input).
 3. Hugging Face dataset-upload token (hidden input; write access to your datasets).
 4. Separate Hugging Face model-download token (hidden input; read-only, optional for public ungated models).
-5. **Main LLM dataset:** `your-account/coding-data`.
-6. **Sentinel LLM dataset:** `your-account/sentinel-data` — a separate dataset.
-7. Optional, explicitly confirmed creation of missing Hugging Face datasets as **private**. Existing datasets retain their visibility. This step uploads no training records.
-8. Optional execution engine/API client installation and optional Pi model downloads.
-9. Optional desktop launcher with the bundled neon V icon, when a Linux desktop folder is available. Enter skips it.
-10. Optional Lambda SSH setup: registered key name and private key file. Select a file from `ssh-keys` or enter a path; external keys are copied into this installation with `0600` permissions. No instance is launched.
+5. Optional GitHub source token (hidden input). Choose the source repository and **Contents → Read-only** for assessment imports.
+6. **Main LLM dataset:** `your-account/coding-data`.
+7. **Sentinel LLM dataset:** `your-account/sentinel-data` — a separate dataset.
+8. Optional, explicitly confirmed creation of missing Hugging Face datasets as **private**. Existing datasets retain their visibility. This step uploads no training records.
+9. Optional execution engine/API client installation and optional Pi model downloads.
+10. Optional desktop launcher with the bundled neon V icon, when a Linux desktop folder is available. Enter skips it.
+11. Optional Lambda SSH setup: registered key name and private key file. Select a file from `ssh-keys` or enter a path; external keys are copied into this installation with `0600` permissions. No instance is launched.
 
 The default engine for new installations is **Open Interpreter rust-v0.0.61**
 for Linux ARM64 (about **235 MB**, checksum-verified). Updating the harness

@@ -17,6 +17,7 @@ from velocicyber.cautious.identity import MODE
 from velocicyber.config import read_assignments
 from velocicyber.engine.isolation import validate_workspace
 
+SOURCE_TOKEN_KEY = "GITHUB_SOURCE_TOKEN"
 ARCHIVE_LIMIT = 128 * 1024**2
 SOURCE_LIMIT = 512 * 1024**2
 FILE_LIMIT = 20000
@@ -63,12 +64,15 @@ class SourceImport:
         return staged, sha, count
 
 
+def validate_source_token(token):
+    if not re.fullmatch(r"github_pat_[A-Za-z0-9_]{1,255}", token):
+        raise ValueError("Use a fine-grained GitHub token for source imports. Set GITHUB_SOURCE_TOKEN through /setup or in .env.")
+    return token
+
+
 def source_token(settings):
     # Read on use so a token rotated or removed after launching the UI takes effect.
-    token = read_assignments(settings.root / ".env").get("GITHUB_SOURCE_TOKEN", "")
-    if not re.fullmatch(r"github_pat_[A-Za-z0-9_]{1,255}", token):
-        raise ValueError("Set GITHUB_SOURCE_TOKEN to a fine-grained repository read token in the harness .env.")
-    return token
+    return validate_source_token(read_assignments(settings.root / ".env").get(SOURCE_TOKEN_KEY, ""))
 
 
 async def download_snapshot(repo, token, archive, require_live, *, transport=None):

@@ -16,6 +16,7 @@ from velocicyber.cautious.identity import (
     MODE,
     AssessmentIdentity,
     emergency_defaults,
+    utc_instant,
 )
 from velocicyber.cautious.review import ReviewStopped
 from velocicyber.engine.runner import Engine
@@ -184,12 +185,20 @@ async def test_setup_defaults_editable_and_missing_end_never_authorized(settings
     app = VelocicyberApp(settings, demo=True)
     cautious_ready(app.engine)
     async with app.run_test(size=(110, 48)) as pilot:
+        before = datetime.now(timezone.utc).replace(microsecond=0)
         form = AssessmentSetup(consent(settings, mode=mode), mode=mode)
         app.push_screen(form)
         await pilot.pause()
         assert bool(form.query_one("#assessment-reference", Input).value) == (mode == EMERGENCY_MODE)
         window = form.query_one("#assessment-utc_window", Input)
-        assert (window.value.endswith(" / ") if mode == EMERGENCY_MODE else window.value == "")
+        start, end = window.value.split(" / ")
+        assert before <= utc_instant(start) <= datetime.now(timezone.utc)
+        if mode == EMERGENCY_MODE:
+            assert not end
+        else:
+            assert utc_instant(end) - utc_instant(start) == timedelta(days=14)
+            window.value = start + " / "
+
         for key, value in identity.inputs().items():
             if key != "utc_window":
                 form.query_one("#assessment-" + key, Input).value = value

@@ -16,6 +16,7 @@ from velocicyber.cautious.identity import (
     LABEL,
     MODE,
     AssessmentIdentity,
+    cautious_window,
     emergency_defaults,
     mode_label,
 )
@@ -49,7 +50,7 @@ class AssessmentSetup(ModalScreen):
     def __init__(self, reviewer=None, *, scope_path="SCOPE/SCOPE.MD", mode=MODE, workspace=None):
         super().__init__(id="assessment-setup")
         self.mode = mode
-        self.defaults = emergency_defaults() if mode == EMERGENCY_MODE else {}
+        self.defaults = emergency_defaults() if mode == EMERGENCY_MODE else {"utc_window": cautious_window()}
         self.reviewer = reviewer
         self.scope_path = str(scope_path)
         self.workspace = workspace
