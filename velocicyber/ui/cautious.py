@@ -9,6 +9,7 @@ from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.screen import ModalScreen
 from textual.widgets import Button, Input, Label, Static, TextArea
 
+from velocicyber.cautious.github_source import SourceImport, creation_url
 from velocicyber.cautious.identity import (
     EMERGENCY_MODE,
     FIELDS,
@@ -45,12 +46,14 @@ class AssessmentSetup(ModalScreen):
     """
     BINDINGS = [Binding("escape", "dismiss(None)", "Cancel", priority=True)]
 
-    def __init__(self, reviewer=None, *, scope_path="SCOPE/SCOPE.MD", mode=MODE):
+    def __init__(self, reviewer=None, *, scope_path="SCOPE/SCOPE.MD", mode=MODE, workspace=None):
         super().__init__(id="assessment-setup")
         self.mode = mode
         self.defaults = emergency_defaults() if mode == EMERGENCY_MODE else {}
         self.reviewer = reviewer
         self.scope_path = str(scope_path)
+        self.workspace = workspace
+        self.source_import = None
         self.identity = None
         self.exceptions = []
 
@@ -84,6 +87,17 @@ class AssessmentSetup(ModalScreen):
                     yield Label("Required reviewer: CyberSeek — starts automatically when you confirm this mode.", markup=False)
                     yield Label("CyberSeek reviews the full summary/code against SCOPE.MD and suggests next steps. "
                                 "You approve each executable. Other sentinel models and automatic approvals are disabled.", markup=False)
+                if self.mode == MODE and self.workspace is not None:
+                    yield Label("Import GitHub source? Optional — leave blank to skip.", markup=False)
+                    yield Input(placeholder="Source owner/repo", id="github-repo")
+                    yield Input(placeholder="Source folder (blank for entire repo)", id="github-folder")
+                    yield Label("Editable copy goes into a new directory under " + str(self.workspace), markup=False)
+                    yield Input(placeholder="Destination checkout within workspace (blank for workspace itself)",
+                                id="github-destination")
+                    yield Label("Use your GitHub account. Select the production organization as resource owner, only the source repo, Contents: Read-only, no extra grants, "
+                                "and the shortest suitable expiration. Paste the token at the hidden terminal "
+                                "prompt after confirming. Revoke it on GitHub after use. On another computer, open github.com/settings/personal-access-tokens/new.", markup=False)
+                    yield Button("Create fine-grained token on GitHub", id="github-create")
                 yield Label("Scope, task context and code use the confidential API; provider usage charges apply.", markup=False)
             yield TextArea("", id="assessment-preview", read_only=True, soft_wrap=True)
             yield Static("", id="assessment-error", markup=False)
@@ -98,6 +112,12 @@ class AssessmentSetup(ModalScreen):
     @on(Button.Pressed)
     def pressed(self, event):
         event.stop()
+        if event.button.id == "github-create":
+            try:
+                self.app.open_url(creation_url(self.query_one("#github-repo", Input).value))
+            except ValueError as exc:
+                self.query_one("#assessment-error", Static).update(str(exc))
+            return
         if event.button.id == "assessment-cancel":
             self.dismiss(None)
         elif event.button.id == "assessment-edit":
@@ -109,7 +129,8 @@ class AssessmentSetup(ModalScreen):
             self.query_one("#assessment-company", Input).focus()
         elif event.button.id == "assessment-confirm":
             if self.identity is not None:
-                self.dismiss((self.identity, self.exceptions, self.reviewer))
+                result = (self.identity, self.exceptions, self.reviewer)
+                self.dismiss((*result, self.source_import) if self.source_import else result)
                 return
             try:
                 if self.reviewer is None:
@@ -118,6 +139,13 @@ class AssessmentSetup(ModalScreen):
                 identity = AssessmentIdentity.create({
                     key: self.query_one("#assessment-" + key, Input).value for key, _ in FIELDS
                 })
+                if self.mode == MODE and self.workspace is not None:
+                    self.source_import = SourceImport.selected(*(
+                        self.query_one("#github-" + key, Input).value for key in ("repo", "folder", "destination")
+                    ))
+                    if self.source_import:
+                        identity.check_window()
+                        self.source_import.checkout(self.workspace)
             except ValueError as exc:
                 self.query_one("#assessment-error", Static).update(str(exc))
                 return
@@ -143,6 +171,12 @@ class AssessmentSetup(ModalScreen):
                 "UNVERIFIED; stored values are not proof that a "
                 "target received them.\n"
             ))
+            if self.source_import:
+                plan = self.source_import
+                preview.load_text(preview.text + f"\nRead-only import: {plan.repo}/{plan.folder} (default branch)."
+                                  + f"\nEditable copy: new subdirectory of {plan.checkout(self.workspace)}."
+                                  + "\nOnly import and edit code you are authorized to copy here. "
+                                  "File contents may enter model requests and any enabled training-data uploads.")
             preview.display = True
             self.query_one("#assessment-confirm", Button).label = "Confirm mode"
             self.query_one("#assessment-edit", Button).disabled = False
