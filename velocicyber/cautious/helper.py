@@ -12,9 +12,11 @@ ENDPOINT = ("127.0.0.1", 18081)
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Controlled assessment HTTP, DNS or one approved TCP/SSH tunnel.")
-    parser.add_argument("operation", choices=("http", "dns", "tunnel"))
+    parser = argparse.ArgumentParser(description="Controlled assessment requests and read-only GitHub source imports.")
+    parser.add_argument("operation", choices=("http", "dns", "tunnel", "github-import"))
     parser.add_argument("--summary", required=True, help="Explain this exact request or exception use for the operator.")
+    parser.add_argument("--repo", help="GitHub source as owner/repository.")
+    parser.add_argument("--folder", default="", help="Optional repository subfolder to copy.")
     parser.add_argument("--url")
     parser.add_argument("--connect-ip", help="Pinned numeric target IP; no automatic DNS.")
     parser.add_argument("--method", default="GET")
@@ -32,6 +34,10 @@ def main():
                 parser.error("Body exceeds 2 MiB.")
         value.update(url=args.url, connect_ip=args.connect_ip, method=args.method,
                      headers=json.loads(args.headers), body_base64=base64.b64encode(body).decode())
+    elif args.operation == "github-import":
+        if not args.repo:
+            parser.error("--repo is required")
+        value.update(repo=args.repo, folder=args.folder)
     else:
         if not args.exception:
             parser.error("--exception is required")

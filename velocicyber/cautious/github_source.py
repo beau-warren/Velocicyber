@@ -1,16 +1,21 @@
-"""Operator-initiated GitHub source snapshots. No Git checkout or credential store."""
+"""Host-side, operator-approved GitHub source snapshots for an active assessment."""
 
 import asyncio
-import getpass
 import os
 import re
 import stat
-import warnings
 from dataclasses import dataclass
-from urllib.parse import urlencode, urlsplit
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from urllib.parse import urlsplit
+from uuid import uuid4
 from zipfile import BadZipFile, ZipFile
 
 import httpx
+
+from velocicyber.cautious.identity import MODE
+from velocicyber.config import read_assignments
+from velocicyber.engine.isolation import validate_workspace
 
 ARCHIVE_LIMIT = 128 * 1024**2
 SOURCE_LIMIT = 512 * 1024**2
@@ -40,46 +45,33 @@ def folder_parts(value):
 class SourceImport:
     repo: str
     folder: str
-    destination: str
 
     @classmethod
-    def selected(cls, repo, folder, destination):
-        repo, folder, destination = repo.strip(), folder.strip(), destination.strip()
-        if not any((repo, folder, destination)):
+    def selected(cls, repo, folder):
+        repo, folder = repo.strip(), folder.strip()
+        if not repo and not folder:
             return None
         folder_parts(folder)
-        folder_parts(destination)
-        return cls(repository(repo), folder, destination)
+        return cls(repository(repo), folder)
 
-    def checkout(self, workspace):
-        folder = workspace.joinpath(*folder_parts(self.destination))
-        if folder.resolve() != folder or not folder.is_dir():
-            raise ValueError("Choose an existing workspace directory without symlinks.")
-        return folder
-
-
-def creation_url(repo):
-    owner = repository(repo).split("/")[0]
-    return "https://github.com/settings/personal-access-tokens/new?" + urlencode({
-        "target_name": owner, "name": "Velocicyber source import", "contents": "read", "expires_in": 1,
-    })
+    async def stage(self, scratch, token, require_live):
+        staged = Path(scratch) / "source"
+        staged.mkdir(mode=0o700)
+        archive = staged.parent / "snapshot.zip"
+        sha = await download_snapshot(self.repo, token, archive, require_live)
+        count = await extract_snapshot(archive, staged, self.folder, require_live)
+        return staged, sha, count
 
 
-def prompt_token():
-    with warnings.catch_warnings():
-        warnings.simplefilter("error", getpass.GetPassWarning)
-        try:
-            token = getpass.getpass("Paste the new fine-grained GitHub token (hidden; Enter cancels): ")
-        except (EOFError, KeyboardInterrupt, getpass.GetPassWarning):
-            raise ValueError("Source import cancelled or hidden terminal input unavailable.") from None
-    if not token:
-        raise ValueError("Source import cancelled.")
+def source_token(settings):
+    # Read on use so a token rotated or removed after launching the UI takes effect.
+    token = read_assignments(settings.root / ".env").get("GITHUB_SOURCE_TOKEN", "")
     if not re.fullmatch(r"github_pat_[A-Za-z0-9_]{1,255}", token):
-        raise ValueError("Source import requires a fine-grained GitHub token.")
+        raise ValueError("Set GITHUB_SOURCE_TOKEN to a fine-grained repository read token in the harness .env.")
     return token
 
 
-async def download_snapshot(repo, token, archive, *, transport=None):
+async def download_snapshot(repo, token, archive, require_live, *, transport=None):
     api = "https://api.github.com/repos/" + repository(repo)
     headers = {"Authorization": "Bearer " + token}
     try:
@@ -87,6 +79,7 @@ async def download_snapshot(repo, token, archive, *, transport=None):
             transport=transport, trust_env=False, follow_redirects=False, timeout=30,
         ) as client:
             # The default branch may change between requests. Pin the audited snapshot.
+            require_live()
             async with client.stream("GET", api + "/commits/HEAD",
                                      headers={**headers, "Accept": "application/vnd.github.sha"}) as ref:
                 if ref.status_code != 200:
@@ -100,6 +93,7 @@ async def download_snapshot(repo, token, archive, *, transport=None):
             sha = data.decode("ascii", errors="replace").strip()
             if not re.fullmatch("[0-9a-f]{40}", sha):
                 raise ValueError("GitHub did not return a valid source revision.")
+            require_live()
             async with client.stream("GET", api + "/zipball/" + sha, headers=headers) as redirect:
                 if redirect.status_code != 302:
                     raise ValueError(f"GitHub archive unavailable (HTTP {redirect.status_code}).")
@@ -109,12 +103,14 @@ async def download_snapshot(repo, token, archive, *, transport=None):
                         or dest.path.lower() != f"/{repo}/legacy.zip/{sha}".lower()):
                     raise ValueError("GitHub returned an unexpected archive destination.")
             # Signed download URL. The repository credential stays on api.github.com.
+            require_live()
             async with client.stream("GET", url, headers={"Accept-Encoding": "identity"}) as response:
                 if response.status_code != 200 or response.headers.get("content-encoding", "identity") != "identity":
                     raise ValueError("GitHub archive download failed.")
                 size = 0
                 with archive.open("xb") as output:
                     async for chunk in response.aiter_bytes(65536):
+                        require_live()
                         size += len(chunk)
                         if size > ARCHIVE_LIMIT:
                             raise ValueError("GitHub archive exceeds the 128 MiB download limit.")
@@ -125,7 +121,7 @@ async def download_snapshot(repo, token, archive, *, transport=None):
         raise ValueError("GitHub source download was interrupted.") from None
 
 
-async def extract_snapshot(archive, target, folder):
+async def extract_snapshot(archive, target, folder, require_live):
     selected = folder_parts(folder)
     root = None
     count = size = 0
@@ -133,6 +129,7 @@ async def extract_snapshot(archive, target, folder):
         with ZipFile(archive) as files:
             for index, member in enumerate(files.infolist()):
                 if index % 256 == 0:
+                    require_live()
                     await asyncio.sleep(0)
                 parts = folder_parts(member.orig_filename.removesuffix("/"))
                 if not parts or (root and parts[0] != root):
@@ -155,10 +152,11 @@ async def extract_snapshot(archive, target, folder):
                 destination.parent.mkdir(parents=True, exist_ok=True)
                 with files.open(member) as source, destination.open("xb") as out:
                     while chunk := source.read(256 * 1024):
+                        require_live()
                         out.write(chunk)
                         await asyncio.sleep(0)
                 destination.chmod(0o700 if mode & 0o111 else 0o600)
-    except (BadZipFile, NotImplementedError, OSError, RuntimeError):
+    except (BadZipFile, NotImplementedError, OSError):
         raise ValueError("Source archive could not be safely unpacked.") from None
     if not count:
         raise ValueError("The selected folder contains no files in this snapshot.")
@@ -187,3 +185,42 @@ def publish_snapshot(staged, checkout, name, expected):
     finally:
         os.close(fd)
     return checkout / name
+
+
+def import_snapshot(policy, value, approve, *, settings, workspace):
+    """Called by the host broker. Request fields cannot choose a credential or URL."""
+    if policy.session.metadata.get("mode") != MODE:
+        raise PermissionError("GitHub source imports require an active Cautious & Professional assessment.")
+    policy.require_live()
+    if value.keys() - {"operation", "repo", "folder", "summary"}:
+        raise ValueError("Unsupported GitHub import options.")
+    if not isinstance(value.get("repo"), str) or not isinstance(value.get("folder", ""), str):
+        raise ValueError("Specify a GitHub owner/repository and optional source folder.")
+    selection = SourceImport.selected(value["repo"], value.get("folder", ""))
+    if selection is None:
+        raise ValueError("Specify the GitHub repository to copy.")
+    repo, folder = selection.repo, selection.folder
+    validate_workspace(settings.root, workspace)
+    expected = workspace.stat()
+    name = f"source-{repo.split('/')[1]}-{uuid4().hex[:12]}"
+    details = {"operation": "github-import", "repository": repo, "folder": folder,
+               "destination": str(workspace / name)}
+    summary = (f"Download the default-branch archive of {repo} from GitHub and copy "
+               f"{folder or 'the full repository'} into the workspace at {name}.")
+    if not policy.lock.acquire(blocking=False):
+        raise RuntimeError("Another assessment network action is active.")
+    try:
+        token = source_token(settings)
+        approve(summary, details)
+        policy.require_live()
+        policy.audit("source import approved", details)
+        with TemporaryDirectory(prefix="github-import-", dir=settings.runtime) as scratch:
+            staged, sha, count = asyncio.run(selection.stage(scratch, token, policy.require_live))
+            receipt = {**details, "commit": sha, "files": count}
+            policy.audit("installing source snapshot", receipt)
+            policy.require_live()
+            publish_snapshot(staged, workspace, name, expected)
+            policy.audit("source imported", receipt)
+            return receipt
+    finally:
+        policy.lock.release()

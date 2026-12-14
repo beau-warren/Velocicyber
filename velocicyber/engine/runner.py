@@ -12,6 +12,7 @@ from pathlib import Path
 from velocicyber import __version__
 from velocicyber.cautious.emergency import INSTRUCTIONS as EMERGENCY_INSTRUCTIONS
 from velocicyber.cautious.emergency import EmergencyGate, validate_model
+from velocicyber.cautious.github_source import import_snapshot
 from velocicyber.cautious.identity import ASSESSMENT_STATES, EMERGENCY_MODE, MODE, mode_label
 from velocicyber.cautious.network import AssessmentNetwork
 from velocicyber.cautious.review import INSTRUCTIONS, ReviewGate
@@ -116,6 +117,11 @@ class Engine:
         load_identity(self.session).check_window()
         restore_consent(self)
         validate_model(self)
+
+    def import_github_source(self, policy, value, approve):
+        if not self.cautious or self.state.sandbox_open or self.session is not policy.session:
+            raise PermissionError("GitHub import requires the current closed Cautious assessment.")
+        return import_snapshot(policy, value, approve, settings=self.settings, workspace=self.workspace)
 
     def assessment_network(self):
         if not self.assessment:
@@ -728,7 +734,10 @@ class Engine:
             default_max_tokens=self.settings.api_output_limit() if selected == "api" else None,
             reject_malformed_tool_history=selected == "api" and model in {"lordx64/cyberglm", "adverserial/cyberseek"},
         ) as proxy:
-            boundary = CautiousRuntime(self.assessment_network(), proxy, self.review_gate) if self.assessment else nullcontext(None)
+            boundary = CautiousRuntime(
+                self.assessment_network(), proxy, self.review_gate,
+                source_import=self.import_github_source if self.cautious else None,
+            ) if self.assessment else nullcontext(None)
             with boundary as runtime:
                 self._cautious_runtime = runtime
                 environment["VELOCICYBER_BRIDGE_TOKEN"] = proxy.local_key
