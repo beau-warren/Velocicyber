@@ -38,7 +38,7 @@ def responses(*values):
 def setup(root, answers=(), secrets=("", "", ""), ssh_answers=("",), **kwargs):
     return onboarding.run_setup(
         root, interactive=True, input_fn=responses(*answers, *ssh_answers),
-        secret_fn=responses(*secrets, ""), **kwargs,  # Existing scenarios skip the optional read token.
+        secret_fn=responses(*secrets, "", ""), **kwargs,  # Skip additional optional source/download tokens.
     )
 
 
@@ -62,7 +62,7 @@ def test_separate_dataset_prompts_hidden_secrets_and_private_files(tmp_path, cap
     assert settings.dataset_repo == "owner/main-data"
     assert settings.options["SENTINEL_FINETUNING_REPO"] == "owner/sentinel-data"
     assert tuple(settings.secrets[key] for key, _ in onboarding.CREDENTIALS
-                 if key != "HUGGINGFACE_READ_API") == secrets
+                 if key not in {"HUGGINGFACE_READ_API", "GITHUB_SOURCE_TOKEN"}) == secrets
     for name in (".env", "Modules.txt"):
         assert stat.S_IMODE((tmp_path / name).stat().st_mode) == 0o600
     output = capsys.readouterr().out
@@ -212,3 +212,25 @@ def test_existing_api_client_can_be_refreshed_only_with_consent(tmp_path, monkey
     monkeypatch.setattr(onboarding, "install_component", lambda *args: calls.append(args))
     setup(tmp_path, ("", "", "n", answer, ""), ("", "api-fixture-key", ""))
     assert calls == ([(tmp_path, "install_api_gateway.py")] if expected else [])
+
+
+def test_secure_setup_accepts_and_rotates_source_token(tmp_path, capsys, monkeypatch):
+    from velocicyber.cautious.github_source import source_token
+
+    monkeypatch.setenv("GH_TOKEN", "separate-fixture")
+    prompts = []
+    first, replacement = "github_pat_source_fixture", "github_pat_rotated_fixture"
+    for value in (first, "", replacement):
+        answers = iter(["", "", "", "", "classic-fixture", value] if value else [""] * 5)
+
+        def enter(prompt):
+            prompts.append(prompt)
+            return next(answers)
+
+        assert onboarding.run_setup(tmp_path, force=True, interactive=True, secret_fn=enter,
+                                    input_fn=lambda _: "")
+        assert source_token(Settings.load(tmp_path)) == (replacement if value == replacement else first)
+    assert any("GitHub source token" in prompt and "hidden" in prompt for prompt in prompts)
+    assert stat.S_IMODE((tmp_path / ".env").stat().st_mode) == 0o600
+    visible = capsys.readouterr().out + str(prompts) + (tmp_path / ".runtime" / onboarding.MARKER).read_text()
+    assert all(secret not in visible for secret in [first, replacement, "classic-fixture", "separate-fixture"])

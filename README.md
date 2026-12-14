@@ -137,7 +137,7 @@ To inspect setup or try the interface without provider requests:
 ./velocicyber.sh --demo
 ```
 
-Revisit skipped setup with `/setup` (or `./velocicyber.sh setup` in a terminal). It uses hidden credential prompts; [setup details](docs/installation.md#first-run-setup) cover saved settings and session shutdown.
+Revisit skipped setup with `/setup` (or `./velocicyber.sh setup` in a terminal). Enter the optional GitHub source token at the hidden prompt. The [setup details](docs/installation.md#first-run-setup) cover saved settings and session shutdown.
 
 <a name="using-the-harness"></a>
 

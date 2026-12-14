@@ -70,7 +70,7 @@ availability errors.
   access when it is blank. The upload token is never used as a download fallback.
 - **GitHub source imports.** During **Cautious & Professional Mode**, the host can
   fetch a source snapshot after you confirm the repo at setup or approve an
-  import during a conversation. The local destination is inside the workspace. Store a short-lived, single-repo Contents read token as
+  import during a conversation. The local destination is inside the workspace. Secure setup saves your short-lived, single-repo Contents read token as
   `GITHUB_SOURCE_TOKEN` in the installation's private `.env`. The host sends it only
   to GitHub's API. The agent receives a local path and commit. The journal records
   the import. Imported files may enter model requests or enabled data collection.
