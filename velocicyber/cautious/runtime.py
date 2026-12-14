@@ -20,8 +20,9 @@ class UnixServer(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
 
 
 class CautiousRuntime:
-    def __init__(self, policy, proxy, gate):
+    def __init__(self, policy, proxy, gate, *, source_import=None):
         self.policy, self.proxy, self.gate = policy, proxy, gate
+        self.source_import = source_import
         self.stopped = threading.Event()
         self.sockets, self.servers, self.threads = set(), [], []
         self.lock = threading.Lock()
@@ -91,6 +92,8 @@ class CautiousRuntime:
                     approve = owner.gate.network_action
                     if operation == "http":
                         result = owner.policy.http(value, approve)
+                    elif operation == "github-import" and owner.source_import is not None:
+                        result = owner.source_import(owner.policy, value, approve)
                     elif operation == "dns":
                         result = owner.policy.dns(value, approve)
                     elif operation == "tunnel":

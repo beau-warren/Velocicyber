@@ -68,15 +68,13 @@ availability errors.
   uploads use `HUGGINGFACE_API` on the harness machine. Lambda model operations
   use a separate, permission-checked `HUGGINGFACE_READ_API` token, or anonymous
   access when it is blank. The upload token is never used as a download fallback.
-- **GitHub source imports.** In **Cautious & Professional Mode**, an operator can
-  authorize the host to read a single repository at setup. Use a short-lived,
-  repository-specific fine-grained token with read access to contents. It is
-  entered at a hidden terminal prompt, used in memory for the import, and kept
-  out of the agent environment, journal and saved session. The host sends the token
-  only to GitHub's API. The journal records the repository, commit and local
-  destination. Imported files are visible to the agent and may enter model requests
-  or enabled data collection. Review the source and your organization's sharing
-  permissions before importing. Revoke the token on GitHub when finished.
+- **GitHub source imports.** During **Cautious & Professional Mode**, the host can
+  fetch a source snapshot after you confirm the repo at setup or approve an
+  import during a conversation. The local destination is inside the workspace. Store a short-lived, single-repo Contents read token as
+  `GITHUB_SOURCE_TOKEN` in the installation's private `.env`. The host sends it only
+  to GitHub's API. The agent receives a local path and commit. The journal records
+  the import. Imported files may enter model requests or enabled data collection.
+  Confirm your organization's sharing permissions before importing.
 - **Inference transport:** remote API endpoints require HTTPS before credentials
   are sent. HTTP is limited to loopback; `localhost` is pinned to `127.0.0.1`.
   Loopback requests ignore environment proxies, redirects are not followed,

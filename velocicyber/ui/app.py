@@ -906,10 +906,6 @@ class VelocicyberApp(App):
             return
         await self.sentinel.start(self.say)
 
-    def read_import_token(self):
-        with self.suspend():
-            return github_source.prompt_token()
-
     @work(group="assessment-startup", exclusive=True, exit_on_error=False)
     async def start_assessment(self, result, *, resume=False, session_id=None, mode=MODE):
         staging = source_import = None
@@ -930,25 +926,19 @@ class VelocicyberApp(App):
             if source_import:
                 identity.check_window()
                 self.engine.validate_workspace()
-                destination = source_import.checkout(self.engine.workspace)
+                destination = self.engine.workspace
                 checkout_stat = destination.stat()
                 staging = TemporaryDirectory(prefix="github-import-", dir=self.settings.runtime)
-                staged = Path(staging.name) / "source"
-                staged.mkdir(mode=0o700)
-                archive = staged.parent / "snapshot.zip"
                 if self.mode_loading and self.mode_loading.is_mounted:
                     self.mode_loading.query_one("#mode-loading-detail", Static).update("Importing GitHub source…")
-                token = self.read_import_token()
                 try:
-                    identity.check_window()
                     ends = utc_instant(identity.utc_window.split("/")[1].strip()).timestamp()
                     async with asyncio.timeout(ends - time.time()):
-                        sha = await github_source.download_snapshot(source_import.repo, token, archive)
+                        staged, sha, count = await source_import.stage(
+                            staging.name, github_source.source_token(self.settings), identity.check_window,
+                        )
                 except TimeoutError:
                     raise ValueError("The assessment window ended during source import.") from None
-                finally:
-                    del token
-                count = await github_source.extract_snapshot(archive, staged, source_import.folder)
             self.activity = "Starting required CyberSeek reviewer"
             self.update_activity()
             starting_reviewer = True
@@ -968,7 +958,7 @@ class VelocicyberApp(App):
             else:
                 if source_import:
                     identity.check_window()
-                    if destination != source_import.checkout(self.engine.workspace):
+                    if destination != self.engine.workspace:
                         raise ValueError("Workspace changed during GitHub import. Start setup again.")
                 if self.engine.assessment:
                     self.engine.leave_cautious()
