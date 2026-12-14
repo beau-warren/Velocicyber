@@ -5,6 +5,7 @@ import shlex
 import time
 from collections import deque
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from rich.text import Text
 from textual import on, work
@@ -14,9 +15,16 @@ from textual.containers import Vertical, VerticalScroll
 from textual.widgets import Footer, Input, Label, OptionList, RichLog, Static
 from textual.widgets.option_list import Option
 
+from velocicyber.cautious import github_source
 from velocicyber.cautious.emergency import MODELS as EMERGENCY_MODELS
 from velocicyber.cautious.emergency import validate_model
-from velocicyber.cautious.identity import ASSESSMENT_STATES, EMERGENCY_MODE, MODE, mode_label
+from velocicyber.cautious.identity import (
+    ASSESSMENT_STATES,
+    EMERGENCY_MODE,
+    MODE,
+    mode_label,
+    utc_instant,
+)
 from velocicyber.cautious.review import recovery_notice
 from velocicyber.cautious.storage import load_identity
 from velocicyber.config import API_MODELS, PI_MODEL_NOTICE
@@ -866,7 +874,9 @@ class VelocicyberApp(App):
             reviewer = consent(self.settings, mode=mode)
         except (OSError, ValueError):
             reviewer = None
-        self.push_screen(AssessmentSetup(reviewer, scope_path=self.settings.root / "SCOPE/SCOPE.MD", mode=mode),
+        workspace = None if self.demo or self.state.sandbox_open else self.engine.workspace
+        self.push_screen(AssessmentSetup(reviewer, scope_path=self.settings.root / "SCOPE/SCOPE.MD", mode=mode,
+                                         workspace=workspace),
                          lambda result: self.mode_confirmed(result, mode=mode))
 
     def mode_confirmed(self, result, *, mode=MODE):
@@ -896,19 +906,52 @@ class VelocicyberApp(App):
             return
         await self.sentinel.start(self.say)
 
+    def read_import_token(self):
+        with self.suspend():
+            return github_source.prompt_token()
+
     @work(group="assessment-startup", exclusive=True, exit_on_error=False)
     async def start_assessment(self, result, *, resume=False, session_id=None, mode=MODE):
+        staging = source_import = None
+        activated = starting_reviewer = False
         try:
             if resume:
                 reviewer = result
                 if self.engine.session is None or self.engine.session.metadata["id"] != session_id:
                     raise ValueError("The selected session changed; resume it again.")
             else:
-                identity, exceptions, reviewer = result
+                identity, exceptions, reviewer, *optional = result
+                if optional:
+                    if mode != MODE or self.state.sandbox_open or self.demo:
+                        raise ValueError("Source import requires a live Cautious assessment with a closed workspace.")
+                    source_import, = optional
             if reviewer != consent(self.settings, mode=mode):
                 raise ValueError("SCOPE.MD changed during confirmation. Review it again.")
+            if source_import:
+                identity.check_window()
+                self.engine.validate_workspace()
+                destination = source_import.checkout(self.engine.workspace)
+                checkout_stat = destination.stat()
+                staging = TemporaryDirectory(prefix="github-import-", dir=self.settings.runtime)
+                staged = Path(staging.name) / "source"
+                staged.mkdir(mode=0o700)
+                archive = staged.parent / "snapshot.zip"
+                if self.mode_loading and self.mode_loading.is_mounted:
+                    self.mode_loading.query_one("#mode-loading-detail", Static).update("Importing GitHub source…")
+                token = self.read_import_token()
+                try:
+                    identity.check_window()
+                    ends = utc_instant(identity.utc_window.split("/")[1].strip()).timestamp()
+                    async with asyncio.timeout(ends - time.time()):
+                        sha = await github_source.download_snapshot(source_import.repo, token, archive)
+                except TimeoutError:
+                    raise ValueError("The assessment window ended during source import.") from None
+                finally:
+                    del token
+                count = await github_source.extract_snapshot(archive, staged, source_import.folder)
             self.activity = "Starting required CyberSeek reviewer"
             self.update_activity()
+            starting_reviewer = True
             await self.start_required_reviewer()
             if reviewer != consent(self.settings, self.state, mode=mode):
                 raise ValueError("SCOPE.MD changed during startup. Review it again.")
@@ -923,23 +966,48 @@ class VelocicyberApp(App):
                 self.say("CyberSeek ready. Assessment history and journal retained. " +
                          ("Emergency Response executes continuously." if mode == EMERGENCY_MODE else "You approve execution."))
             else:
+                if source_import:
+                    identity.check_window()
+                    if destination != source_import.checkout(self.engine.workspace):
+                        raise ValueError("Workspace changed during GitHub import. Start setup again.")
                 if self.engine.assessment:
                     self.engine.leave_cautious()
                 self.engine.activate_cautious(identity, exceptions, reviewer, mode=mode)
+                activated = True
                 self.clear_prompt_queue("starting an assessment")
                 self.show_conversation()
+                if source_import:
+                    session = self.engine.session
+                    name = f"source-{source_import.repo.split('/')[1]}-{session.metadata['id'][:12]}"
+                    journal = self.engine.journal()
+                    evidence = {"repository": source_import.repo, "commit": sha, "folder": source_import.folder,
+                                "destination": str(destination / name), "files": count}
+                    journal.add("source import authorized", "Operator confirmed a read-only GitHub snapshot.",
+                                evidence=evidence, pending=False)
+                    identity.check_window()
+                    copied = github_source.publish_snapshot(staged, destination, name, checkout_stat)
+                    journal.add("source imported", "Editable GitHub source copy created.",
+                                evidence=evidence, pending=False)
+                    self.say(f"Imported {count} files from {source_import.repo} at {sha[:12]} into {copied}.")
                 self.say(mode_label(mode) + " · " + identity.reference + "\nCyberSeek ready. "
                          "Identity saved. Journal reset and ON. Sandbox locked. "
                          + ("Continuous execution; CyberSeek observes and can stop the task. " if mode == EMERGENCY_MODE else
                             "CyberSeek advises; you approve execution. ")
                          + "Use /Modes > Verify target before target traffic.")
         except asyncio.CancelledError:
-            await self.sentinel.stop()
+            if starting_reviewer:
+                await self.sentinel.stop()
             self.say("Assessment startup cancelled; no new action was approved.")
             raise
         except Exception as error:
-            self.say("Assessment could not start: " + self.engine.scrubber.text(str(error)))
+            detail = self.engine.scrubber.text(str(error))
+            if activated:
+                self.say("Assessment is active. Source import or recording failed. Check the checkout and journal. " + detail)
+            else:
+                self.say("Assessment could not start: " + detail)
         finally:
+            if staging:
+                staging.cleanup()
             self.mode_busy = self.sentinel_busy = False
             self.activity = "Ready for a task"
             self.refresh_mode_frame()

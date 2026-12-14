@@ -111,6 +111,35 @@ Use `YYYY-MM-DDTHH:MMZ / YYYY-MM-DDTHH:MMZ` for the window. All six fields are
 required. Source IPs are declarations; the harness cannot change your actual
 network egress address.
 
+**Optional GitHub source import.** Start with the sandbox closed. Enter the source
+as `organization/repository` and optionally a folder such as `addons`. To edit the
+copy in your own repository, place its checkout under the workspace first. For
+example, enter `my-review-repo` as the destination if your checkout is at
+`workspace/my-review-repo/`. Leaving the repository and both folders blank skips the import.
+
+Use **Create fine-grained token on GitHub** and sign in to the account with
+production read access. Choose the source organization as **Resource owner**,
+**Only select repositories**, the single source repository, and **Contents → Read-only**.
+Use a short expiration and leave additional permissions unset. The organization
+may require token approval. If GitHub lists your account as an outside collaborator,
+ask the organization owner about member access or an approved offline copy.
+Confirm the import, then paste the token into the
+hidden terminal prompt. You can revoke it once the import finishes.
+[GitHub’s fine-grained token guide](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens#creating-a-fine-grained-personal-access-token).
+
+The harness downloads the default branch at a recorded commit and copies the selected
+files into a new `source-<repo>-<session>` directory inside the destination. Existing
+files are preserved. The local copy is writable, including after `/resume`. Review,
+commit and push changes to your own remote separately with your own credentials.
+Confirm that copying to that checkout and sending code to your selected inference
+provider and CyberSeek are authorized.
+
+Folder selection limits what gets copied. The download still uses a whole-repository
+archive (128 MiB maximum). The selected files are limited to 512 MiB and 20,000
+files. Links and special files in the selected folder are rejected. Git history
+and submodule contents are excluded. The destination must share a filesystem with
+the harness runtime.
+
 Supply a small named exception list up front. `[]` means no exceptions. For example:
 
 ```json
