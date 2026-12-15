@@ -223,15 +223,17 @@ or changing external systems.
 ### ![Review each action](../assets/docs/headings/h3-review-each-action.svg)
 
 The model must provide a short purpose beside one complete tool invocation.
-For actions sent to CyberSeek, the approval screen opens with **CyberSeek summary**.
-It describes what the exact call would do, what it would affect, and any
-uncertainty or discrepancy with the coding model’s stated purpose. Read it
-alongside the original purpose, scope advice and exact arguments. Network uses
-and interactive input go directly to the operator for review.
-**Approve once** permits only that invocation; **Reject / stop**, Esc or Ctrl+X
-does not approve it. Missing explanations, parallel tool calls, unsupported tools
-and sandbox escalation are blocked. A running execution must be polled before
-another action can begin.
+The approval screen shows **CyberSeek summary** in bold white for actions reviewed
+by CyberSeek. It explains what the call would do, which files or targets it would
+affect, and any uncertainty. The coding model’s stated purpose and CyberSeek’s
+advice appear in separate paragraphs above the exact arguments. Network uses and
+interactive input go directly to the operator for review.
+
+Press **Enter** or click **Approve once** to run that invocation. To reject it,
+press **Esc** or choose **Reject / stop**. If you focus **Reject / stop** with the
+keyboard, Enter activates that button. **Ctrl+X** stops the task. Missing
+explanations, parallel tool calls, unsupported tools and sandbox escalation are
+blocked. A running execution must be polled before another action can begin.
 
 Temporary Adverserial billing-connection failures get at most two short retries
 before generation starts. This applies to the coding model and CyberSeek reviewer;

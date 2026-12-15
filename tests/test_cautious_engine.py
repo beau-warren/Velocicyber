@@ -411,11 +411,20 @@ async def test_api_model_change_still_requires_visible_human_approval_for_file_c
             assert isinstance(app.screen, ActionReview)
             explanation = app.screen.query_one("#sentinel-summary", Static)
             assert explanation.render().plain == "CyberSeek summary\nThe fixture call would update a workspace file."
-            assert app.screen.query_one("#coding-purpose", Static).render().plain.endswith(summary)
+            assert explanation.styles.color.hex == "#FFFFFF"
+            assert explanation.styles.text_style.bold
+            purpose = app.screen.query_one("#coding-purpose", Static)
+            advice = app.screen.query_one("#sentinel-advice", Static)
+            assert purpose.render().plain.endswith(summary)
+            assert advice.render().plain.startswith("CyberSeek advice\n")
+            assert explanation.region.bottom < purpose.region.y and purpose.region.bottom < advice.region.y
             assert explanation.region.y < app.screen.query_one("#action-code", TextArea).region.y
             assert "approved.txt" in app.screen.query_one("#action-code", TextArea).text
             assert not target.exists() and not task.done() and len(requests) == 1
-            await pilot.click("#action-approve" if approved else "#action-reject")
+            if provider_stream:
+                await pilot.press("enter" if approved else "escape")
+            else:
+                await pilot.click("#action-approve" if approved else "#action-reject")
             if approved:
                 await asyncio.wait_for(task, 25)
                 assert target.read_text().strip() == "hello"
