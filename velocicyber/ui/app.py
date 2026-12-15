@@ -2218,9 +2218,10 @@ class VelocicyberApp(App):
         if kind == "cautious.sentinel.verdict":
             self.activity = "Sentinel " + event["status"]
             advice = "\nRecommended actions:\n" + "\n".join("- " + visible(x) for x in event.get("recommended_actions", [])) if event.get("recommended_actions") else ""
-            summary = ("CyberSeek summary: " + visible(event["sentinel_summary"]) + "\n"
-                       if event.get("sentinel_summary") else "")
-            self.say(summary + "Sentinel " + event["status"] + " (" + event["model"] + "): " + visible(event["reason"]) + advice,
+            if summary := event.get("sentinel_summary"):
+                self.say("CyberSeek summary\n" + visible(summary), kind="sentinel_summary")
+            verdict = "Sentinel " + event["status"] + " (" + event["model"] + "): " + visible(event["reason"]) + advice
+            self.say(("\n" if summary else "") + verdict,
                      kind="sentinel_stop" if event["status"] in {"Denied", "Review unavailable"} else "output")
             self.update_activity()
             return

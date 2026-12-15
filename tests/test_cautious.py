@@ -250,7 +250,14 @@ async def test_setup_requires_all_inputs_and_separate_confirmation(settings, ide
         assert len(results) == 1 and results[0][0].inputs() == identity_values
 
 
-async def test_action_review_defaults_to_reject_and_shows_exact_code(settings, gate):
+@pytest.mark.parametrize(("focus", "key", "approved"), [
+    (None, "enter", True),
+    ("#action-summary", "enter", True),
+    ("#action-code", "enter", True),
+    ("#action-reject", "enter", False),
+    (None, "escape", False),
+])
+async def test_action_review_keyboard_decision_and_exact_code(settings, gate, focus, key, approved):
     reply = proposal()
     reply["content"] += "\x1b[31m\u202e"
     reply["tool_calls"][0]["function"]["arguments"] = json.dumps({"cmd": "printf café\u202e"}, ensure_ascii=False)
@@ -261,14 +268,20 @@ async def test_action_review_defaults_to_reject_and_shows_exact_code(settings, g
         screen = ActionReview(gate.pending, gate.identity.reference)
         app.push_screen(screen, results.append)
         await pilot.pause()
-        assert app.focused.id == "action-reject"
+        assert app.focused.id == "action-approve"
+        assert not results
         assert json.loads(screen.query_one(TextArea).text) == gate.pending["call"]
         assert "\u202e" not in screen.query_one(TextArea).text
         summary = screen.query_one("#action-summary Static", Static).render().plain
         assert "\x1b" not in summary and "\u202e" not in summary
         assert "\\u001b" in summary and "\\u202e" in summary
-        await pilot.press("escape")
-        assert results == [False]
+        if focus:
+            screen.query_one(focus).focus()
+            await pilot.pause()
+            assert app.focused.id == focus[1:]
+        await pilot.press(key)
+        await pilot.pause()
+        assert results == [approved]
 
 
 def test_assessment_identity_and_journal_reset_are_private_and_durable(settings, identity):

@@ -204,12 +204,17 @@ class ActionReview(ModalScreen):
     ActionReview > Vertical { width: 96%; height: 94%; border: solid #00cfff; background: #000000; padding: 0 1; }
     ActionReview Label { height: auto; color: #39ff14; }
     ActionReview #action-summary { height: 33%; min-height: 3; color: #ff39c8; }
+    ActionReview #sentinel-summary { color: #ffffff; text-style: bold; margin-bottom: 1; }
+    ActionReview #sentinel-advice { margin-top: 1; }
     ActionReview TextArea { height: 1fr; background: #000000; color: #d0d0d0; border: solid #39ff14; }
     ActionReview #action-digest { height: auto; color: #00cfff; }
     ActionReview Horizontal { height: 3; }
     ActionReview Button { min-width: 14; margin-right: 1; background: #000000; color: #39ff14; }
     """
-    BINDINGS = [Binding("escape", "dismiss(False)", "Reject", priority=True)]
+    BINDINGS = [
+        Binding("enter", "press_selection", "Approve once", priority=True, show=False),
+        Binding("escape", "dismiss(False)", "Reject", priority=True),
+    ]
 
     def __init__(self, action, reference):
         super().__init__(id="action-review")
@@ -230,13 +235,19 @@ class ActionReview(ModalScreen):
             yield TextArea(json.dumps(self.action["call"], indent=2),
                            id="action-code", read_only=True, soft_wrap=True)
             yield Static("Exact call SHA-256: " + self.action["sha256"], id="action-digest", markup=False)
-            yield Label("Approve only this invocation; scripts may contain multiple commands. Esc rejects.", markup=False)
+            yield Label("Enter approves this invocation. Esc rejects. A script can contain multiple commands.", markup=False)
             with Horizontal():
                 yield Button("Reject / stop", id="action-reject")
                 yield Button("Approve once", id="action-approve")
 
     def on_mount(self):
-        self.query_one("#action-reject", Button).focus()
+        self.query_one("#action-approve", Button).focus()
+
+    def action_press_selection(self):
+        # Enter honors an explicitly focused button, including Reject. While
+        # reading the summary or code it invokes the dialog's default button.
+        button = self.focused if isinstance(self.focused, Button) else self.query_one("#action-approve", Button)
+        button.press()
 
     @on(Button.Pressed)
     def pressed(self, event):

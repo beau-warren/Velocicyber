@@ -245,7 +245,7 @@ class SentinelReviewer:
                 quotes = "\nScope: " + " | ".join(verdict["scope_quotes"]) if verdict["scope_quotes"] else ""
                 self.notify({**action, "type": "cautious.review", "sentinel_summary": verdict["action_summary"],
                              "sentinel_reason":
-                             "CyberSeek advice — your approval is still required. " + reason + quotes + recommendations})
+                             "CyberSeek advice\nYour approval is still required.\n" + reason + quotes + recommendations})
         except Exception as exc:
             self.gate.close()
             self.notify({"type": "cautious.sentinel.verdict", "status": "Denied",
