@@ -238,7 +238,7 @@ selects whichever components have verified updates, asks for approval, and tests
 them before activation, including the Python build dependencies needed to finish
 installation. To automatically install tested **repo updates on launch**,
 enable the option in `/update` (OFF by default). Engine upgrades always need manual
-approval. Inspect `/updates-info` when a check fails. See
+approval. If a check fails, `/updates-info` identifies the source, engine release, or advisory lookup that failed. See
 [updating and rollback](docs/installation.md#updates-and-rollback).
 See [security boundaries](SECURITY.md) and [third-party notices](THIRD_PARTY_NOTICES.md).
 Velocicyber's original code is licensed under the [Apache License 2.0](LICENSE).

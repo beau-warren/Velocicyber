@@ -205,10 +205,11 @@ class VelocicyberApp(App):
             return
         self.update_check_running = True
         try:
-            await self.updates.check()
             self.animate()
+            await self.updates.check()
         finally:
             self.update_check_running = False
+            self.animate()
 
     def on_resize(self, event):
         self.update_header_layout(event.size.width - 4)
@@ -262,6 +263,8 @@ class VelocicyberApp(App):
 
     def update_release_indicator(self):
         label, color = ("UPDATES: DEMO", CODE_GRAY) if self.demo else self.updates.indicator()
+        if self.update_check_running and label == "UPDATE CHECK FAILED":
+            label, color = "CHECKING UPDATES", "yellow"
         home_badge = self.query_one("#home-update-status", Static)
         for badge in (self.query_one("#update-status", Static), home_badge):
             badge.update(Text(label, style=f"bold {color}", justify="right", no_wrap=True))

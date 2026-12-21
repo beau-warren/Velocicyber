@@ -104,12 +104,42 @@ async def test_failed_check_is_amber_and_cached(update_settings, failure, monkey
     await checker.check(transport=transport)
     assert checker.indicator() == ("UPDATE CHECK FAILED", "yellow")
     await checker.check(transport=transport)
-    expected = 6 if failure == "offline" else 2
+    expected = 7 if failure == "offline" else 2
     assert len(calls) == expected  # No new check; only bounded retries within the first one.
     restored = UpdateChecker(update_settings)
     await restored.check(transport=transport)
     assert restored.indicator() == ("UPDATE CHECK FAILED", "yellow")
     assert len(calls) == expected * 2  # Reopening retries even a recent cached failure.
+
+
+@pytest.mark.parametrize("redirect,status,expected", [
+    (REPOSITORY + "/releases/tag/rust-v0.0.45", 200, "UP TO DATE"),
+    (REPOSITORY + "/releases/tag/rust-v0.0.46", 200, "UPDATE AVAILABLE"),
+    (REPOSITORY + "/releases/tag/rust-v0.0.45", 503, "UPDATE CHECK FAILED"),
+    (REPOSITORY + "/releases/tag/rust-v0.0.45-beta.1", 200, "UPDATE CHECK FAILED"),
+    ("https://other.invalid/releases/tag/rust-v0.0.45", 200, "UPDATE CHECK FAILED"),
+])
+async def test_release_timeout_uses_official_page_once(update_settings, monkeypatch, redirect, status, expected):
+    from unittest.mock import AsyncMock
+
+    monkeypatch.setattr("velocicyber.providers.github.async_sleep", AsyncMock())
+    calls = []
+
+    def request(request):
+        calls.append(request)
+        if request.method == "HEAD":
+            assert str(request.url) == REPOSITORY + "/releases/latest"
+            assert "authorization" not in request.headers
+            return httpx.Response(302, headers={"location": redirect})
+        if request.url.path.endswith("/releases/latest"):
+            raise httpx.ConnectTimeout("fixture", request=request)
+        assert request.url.host == "api.github.com" and request.url.path.endswith("/security-advisories")
+        return httpx.Response(status, json=[])
+
+    checker = UpdateChecker(update_settings)
+    await checker.check(transport=httpx.MockTransport(request))
+    assert checker.indicator()[0] == expected
+    assert [r.method for r in calls] == ["GET", "GET", "GET", "HEAD", "GET"]
 
 
 async def test_advisory_failure_cannot_look_fully_current(update_settings):
@@ -193,6 +223,7 @@ async def test_dashboard_check_is_nonblocking_and_does_not_consume_log_space(
     from velocicyber.updates.source import SourceChecker
     monkeypatch.setattr(SourceChecker, "indicator", lambda _: ("UP TO DATE", "#39ff14"))
     app = VelocicyberApp(update_settings)
+    app.updates.engine.result = {"error": "Previous launch timed out"}
     async with app.run_test(size=(80, 24)) as pilot:
         await asyncio.wait_for(started.wait(), 2)
         await pilot.pause()

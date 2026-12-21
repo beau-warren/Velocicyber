@@ -10,20 +10,26 @@ async_sleep = asyncio.sleep
 RETRY_DELAYS = (2, 5)
 
 
-def retry_delay(error, attempt):
-    if attempt >= len(RETRY_DELAYS) or not isinstance(
+def transient_connection_error(error):
+    if not isinstance(
         error, (httpx.TimeoutException, httpx.NetworkError, httpx.RemoteProtocolError, TimeoutError)
     ):
-        return None
+        return False
     # Certificate/TLS failures require attention, not retries or relaxed verification.
     cause, seen = error, set()
     while cause is not None and id(cause) not in seen:
         seen.add(id(cause))
         if (isinstance(cause, ssl.SSLError)
                 and not isinstance(cause, (ssl.SSLWantReadError, ssl.SSLWantWriteError, ssl.SSLEOFError))):
-            return None
+            return False
         cause = cause.__cause__ or cause.__context__
-    return RETRY_DELAYS[attempt]
+    return True
+
+
+def retry_delay(error, attempt):
+    if attempt < len(RETRY_DELAYS) and transient_connection_error(error):
+        return RETRY_DELAYS[attempt]
+    return None
 
 
 async def get(client, url):
