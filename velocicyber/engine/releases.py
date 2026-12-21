@@ -10,7 +10,7 @@ from pathlib import Path
 
 import httpx
 
-from velocicyber.providers.github import get
+from velocicyber.providers.github import get, transient_connection_error
 
 REPOSITORY = "https://github.com/openinterpreter/openinterpreter"
 API = "https://api.github.com/repos/openinterpreter/openinterpreter"
@@ -26,6 +26,23 @@ def stable_rust_release(item):
         isinstance(item, dict) and rust_version(item.get("tag_name"))
         and item.get("draft") is False and item.get("prerelease") is False
     )
+
+
+async def latest_release_page_tag(client):
+    # Read only GitHub's own redirect. Never follow its destination.
+    try:
+        response = await asyncio.wait_for(
+            client.head(REPOSITORY + "/releases/latest", follow_redirects=False), timeout=10
+        )
+    except (httpx.HTTPError, TimeoutError):
+        return None
+    location = response.headers.get("location", "")
+    prefix = REPOSITORY + "/releases/tag/"
+    if response.status_code == 302 and location.startswith(prefix):
+        tag = location[len(prefix):]
+        if rust_version(tag):
+            return tag
+    return None
 
 
 class UpdateChecker:
@@ -174,6 +191,12 @@ class UpdateChecker:
                         result["advisories_more"] = 'rel="next"' in response.headers.get("link", "")
                         result["advisory_checked_at"] = result["checked_at"]
                 except (httpx.HTTPError, ValueError, KeyError, TypeError, TimeoutError) as exc:
+                    if kind == "release" and transient_connection_error(exc):
+                        tag = await latest_release_page_tag(client)
+                        if tag:
+                            result["latest"] = tag
+                            result["release_checked_at"] = result["checked_at"]
+                            continue
                     status = (
                         f"HTTP {exc.response.status_code}"
                         if isinstance(exc, httpx.HTTPStatusError) else type(exc).__name__

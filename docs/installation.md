@@ -207,7 +207,10 @@ means one or both have an update; `/updates-info` lists each installed and lates
 version, errors, and the engine's published security advisories. A failed check
 never means that component is up to date. No periodic checks or automatic installs
 run while you work. Startup displays **Checking for updates...**. Temporary GitHub
-connection failures get up to two retries, after 2 and 5 seconds. Source checks
+connection failures get up to two retries, after 2 and 5 seconds. If the
+engine release API connection still fails, the harness checks the official
+GitHub latest-release page once for a stable Rust tag. Security advisories
+are checked separately. Source checks
 request the branch revision and comparison status without downloading file patches. Interrupted
 harness archive downloads restart from the same selected revision and discard
 the incomplete transfer before retrying. If retries fail, the installed version
