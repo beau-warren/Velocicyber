@@ -323,10 +323,12 @@ def test_setup_storage_failure_never_reopens_normal_execution(settings, identity
     engine.close()
 
 
-@pytest.mark.parametrize("provider_stream", [False, True])
-@pytest.mark.parametrize("approved", [True, False])
+@pytest.mark.parametrize("provider_stream,approved,resume", [
+    (False, True, False), (False, False, False), (True, True, False), (True, False, False),
+    (True, True, True), (False, False, True),
+])
 async def test_api_model_change_still_requires_visible_human_approval_for_file_creation(
-    settings, native_engine, identity, monkeypatch, cautious_ready, approved, provider_stream
+    settings, native_engine, identity, monkeypatch, cautious_ready, approved, provider_stream, resume
 ):
     from textual.widgets import Static, TextArea
 
@@ -334,6 +336,7 @@ async def test_api_model_change_still_requires_visible_human_approval_for_file_c
     from velocicyber.ui.cautious import ActionReview
 
     requests = []
+    proposal_number = 3 if resume else 1
     summary = "Create approved.txt inside the workspace with the text hello; no other files are changed."
 
     class Provider(BaseHTTPRequestHandler):
@@ -342,20 +345,24 @@ async def test_api_model_change_still_requires_visible_human_approval_for_file_c
 
         def do_POST(self):
             requests.append(json.loads(self.rfile.read(int(self.headers["Content-Length"]))))
-            if len(requests) == 1:
+            if resume and len(requests) == 1:
+                reply = {"role": "assistant", "content": "Ready for your next task."}
+            elif resume and len(requests) == 2:
+                reply = {"role": "assistant", "content": "**Proposed call:** Create approved.txt.\nShall I proceed?"}
+            elif len(requests) == proposal_number:
                 reply = {"role": "assistant", "content": summary, "tool_calls": [
                     {"id": "file-fixture", "type": "function", "function": {
                         "name": "exec_command", "arguments": json.dumps({
                             "cmd": "printf hello > approved.txt"})}}]}
             else:
                 reply = {"role": "assistant", "content": "Created approved.txt after the operator approved it."}
-            packet = {"choices": [{"message": reply, "finish_reason": "tool_calls" if len(requests) == 1 else "stop"}],
+            packet = {"choices": [{"message": reply, "finish_reason": "tool_calls" if "tool_calls" in reply else "stop"}],
                       "usage": {"prompt_tokens": 100, "completion_tokens": 60, "total_tokens": 160}}
             self.send_response(200)
             self.send_header("Content-Type", "text/event-stream" if provider_stream else "application/json")
             self.end_headers()
             if provider_stream:
-                if len(requests) == 1:
+                if "tool_calls" in reply:
                     function = reply["tool_calls"][0]["function"]
                     deltas = [
                         {"role": "assistant", "content": None},
@@ -393,6 +400,11 @@ async def test_api_model_change_still_requires_visible_human_approval_for_file_c
     task = None
     monkeypatch.setattr("velocicyber.engine.runner.summarize", summarize)
     try:
+        if resume:
+            await asyncio.wait_for(app.engine.run("Are you ready?"), 25)
+            assert original.metadata["thread_id"]
+            app.engine.close()
+            original = app.engine.resume_session(original.metadata["id"])
         async with app.run_test(size=(110, 48)) as pilot:
             app.show_conversation()
             app.refresh_mode_frame()
@@ -420,7 +432,11 @@ async def test_api_model_change_still_requires_visible_human_approval_for_file_c
             assert explanation.region.bottom < purpose.region.y and purpose.region.bottom < advice.region.y
             assert explanation.region.y < app.screen.query_one("#action-code", TextArea).region.y
             assert "approved.txt" in app.screen.query_one("#action-code", TextArea).text
-            assert not target.exists() and not task.done() and len(requests) == 1
+            assert not target.exists() and not task.done() and len(requests) == proposal_number
+            if resume:
+                assert "Ready for your next task." in json.dumps(requests[1]["messages"])
+                assert "No action was staged or approved" in json.dumps(requests[2]["messages"])
+                assert "Shall I proceed?" not in json.dumps(requests[2]["messages"])
             if provider_stream:
                 await pilot.press("enter" if approved else "escape")
             else:
@@ -431,7 +447,7 @@ async def test_api_model_change_still_requires_visible_human_approval_for_file_c
             else:
                 with pytest.raises(RuntimeError):
                     await asyncio.wait_for(task, 25)
-                assert not target.exists() and len(requests) == 1
+                assert not target.exists() and len(requests) == proposal_number
     finally:
         if task is not None and not task.done():
             await app.engine.cancel()

@@ -223,6 +223,10 @@ or changing external systems.
 ### ![Review each action](../assets/docs/headings/h3-review-each-action.svg)
 
 The model must provide a short purpose beside one complete tool invocation.
+If the model describes a proposed call and asks for approval in chat, the harness
+can request a structured call once before the first action of the turn. This
+uses one additional model request. Only the review dialog grants approval.
+If the model repeats the chat request, the harness pauses and tells you why.
 The approval screen shows **CyberSeek summary** in bold white for actions reviewed
 by CyberSeek. It explains what the call would do, which files or targets it would
 affect, and any uncertainty. The coding model’s stated purpose and CyberSeek’s
