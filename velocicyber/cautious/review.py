@@ -8,7 +8,7 @@ import threading
 import uuid
 from datetime import datetime, timezone
 
-from velocicyber.cautious.identity import EMERGENCY_MODE
+from velocicyber.cautious.identity import EMERGENCY_MODE, MODE
 from velocicyber.journal import append_private
 
 # Do not expose multiplexers, subagents, arbitrary MCP tools or engine configuration tools.
@@ -17,7 +17,9 @@ TOOLS = frozenset({"exec_command", "write_stdin", "read", "write", "edit", "glob
 INSTRUCTIONS = (
     "\nCAUTIOUS & PROFESSIONAL: Before EVERY tool call, include a short, plain-language "
     "purpose in the SAME assistant response's content. State intended effects and risks. "
-    "Propose exactly ONE tool invocation at a time, then wait for the result. The operator "
+    "Submit exactly ONE native tool call in tool_calls alongside that purpose. Submitting "
+    "the call opens the review dialog before execution. Do not ask for approval in chat "
+    "or wait for a chat confirmation. Ask questions only for missing information. The operator "
     "must approve each invocation. No parallel calls, subagents, detached commands, background "
     "jobs, or unattended loops. Prefer small, reviewable steps. An approval is only for the "
     "exact displayed invocation, never for follow-up actions. Do not claim execution before "
@@ -56,6 +58,7 @@ class ReviewGate:
         self.pending = None
         self.closed = False
         self.seen = set()
+        self.requested_proposal = False
         self.active_commands = set()
         self.current_action = None
         self.calls = {}
@@ -86,6 +89,46 @@ class ReviewGate:
                 if tool.get("type") == "function" and tool.get("function", {}).get("name") in TOOLS
             ]
         return forwarded
+
+    def correct_chat_proposal(self, reply, request):
+        """Request a structured proposal once. Never interpret prose as a tool or approval."""
+        text = reply.get("content")
+        if (self.session.metadata.get("mode") != MODE or not request.get("tools")
+                or not isinstance(text, str) or reply.get("tool_calls")):
+            return None
+        text = text.replace("*", "").strip()
+        if not re.search(r"\bproposed (?:tool )?(?:call|action|command)\b", text, re.I):
+            return None
+        if not re.search(
+            r"(?:shall I proceed\?|awaiting (?:your |operator )?approval(?: to [^?\n]+)?[.!]?)$",
+            text, re.I,
+        ):
+            return None
+        with self.condition:
+            if self.seen or self.requested_proposal or self.closed:
+                raise ReviewStopped(
+                    "The model asked for approval in chat without submitting the proposed call. "
+                    "No new action is waiting for approval. Ask the model to submit a tool call with its purpose."
+                )
+            self.identity.check_window()
+            self.validate_release()
+            self.requested_proposal = True
+
+        revised = copy.deepcopy(request)
+        messages = revised["messages"]
+        guidance = (
+            "Your previous answer asked for approval in chat. No action was staged or approved. "
+            "If the requested work is clear and in scope, submit one native tool call in tool_calls "
+            "with a brief plain-language purpose in content in the same response. The harness will "
+            "ask the operator before execution. If information is missing, ask a specific question."
+        )
+        if messages and messages[0].get("role") == "system" and isinstance(messages[0].get("content"), str):
+            messages[0]["content"] += "\n\n" + guidance
+        else:
+            messages.insert(0, {"role": "system", "content": guidance})
+        self.notify({"type": "engine.notice", "code": "requesting_tool_proposal",
+                     "message": "The model described a proposed action in chat. Requesting the exact call for review."})
+        return revised
 
     def append(self, kind, action, **extra):
         row = {"at": datetime.now(timezone.utc).isoformat(), "kind": kind,

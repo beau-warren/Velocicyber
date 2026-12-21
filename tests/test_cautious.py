@@ -11,7 +11,7 @@ import httpx
 import pytest
 from textual.widgets import Input, Static, TextArea
 
-from velocicyber.cautious.identity import FIELDS, HEADER, AssessmentIdentity
+from velocicyber.cautious.identity import EMERGENCY_MODE, FIELDS, HEADER, MODE, AssessmentIdentity
 from velocicyber.cautious.review import ReviewGate, ReviewStopped, recovery_notice
 from velocicyber.engine.capture import CaptureProxy
 from velocicyber.engine.runner import Engine
@@ -328,6 +328,44 @@ def test_unreviewed_sse_choices_cannot_reach_engine_and_usage_survives(gate):
         assert len(packets[0]["choices"]) == 1
         assert not records(gate)
         assert proxy.events[-1]["response_chunks"] == [body.hex()]
+
+
+def test_repeated_chat_proposal_pauses_without_approval_or_execution(gate):
+    gate.session.metadata["mode"] = MODE
+    seen = []
+    notices = []
+    gate.notify = notices.append
+    text = "**Proposed call:** Write a file.\n\nAwaiting your approval to execute this single write."
+
+    def handle(req):
+        seen.append(json.loads(req.content))
+        return httpx.Response(200, json={"choices": [
+            {"message": {"role": "assistant", "content": text}, "finish_reason": "stop"}
+        ]})
+
+    with CaptureProxy("https://provider.example.invalid/v1", "fixture", review_gate=gate,
+                      transport=httpx.MockTransport(handle)) as proxy:
+        payload = {**request(), "stream": False, "messages": [{"role": "user", "content": "Create a file."}]}
+        response = httpx.post(proxy.url + "/chat/completions", json=payload,
+                              headers={"Authorization": "Bearer " + proxy.local_key}, trust_env=False)
+        assert response.status_code == 409 and len(seen) == 2
+        assert "No new action is waiting for approval" in proxy.response_error()
+        assert seen[1]["messages"][0]["role"] == "system"
+        assert seen[1]["messages"][1:] == seen[0]["messages"]
+        assert [n["code"] for n in notices] == ["requesting_tool_proposal"]
+        assert gate.pending is None and not gate.calls and not records(gate)
+        assert not proxy.transcript()[2]
+
+
+@pytest.mark.parametrize("mode,text", [
+    (MODE, "Which path should I use for this proposed action?"),
+    (MODE, "Shall I proceed?"),
+    (MODE, "The proposed action completed successfully."),
+    (EMERGENCY_MODE, "Proposed call: write a file. Shall I proceed?"),
+])
+def test_chat_correction_leaves_questions_and_other_modes_alone(gate, mode, text):
+    gate.session.metadata["mode"] = mode
+    assert gate.correct_chat_proposal({"role": "assistant", "content": text}, request()) is None
 
 
 def test_legacy_function_call_is_rejected(gate):

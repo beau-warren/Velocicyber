@@ -2295,6 +2295,9 @@ class VelocicyberApp(App):
                 "The model has received the error and may retry with corrected arguments."
             )
         elif kind == "engine.notice":
+            if event.get("code") == "requesting_tool_proposal":
+                self.live_text = ""
+                self.activity = "Requesting tool call for review"
             if event.get("code") == "missing_final_summary":
                 self.live_text = ""
                 self.completion_notice = (

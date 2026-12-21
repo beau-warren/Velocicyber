@@ -388,6 +388,20 @@ class CaptureProxy:
                             else "context.compaction.failed"
                         )
 
+            def request_revision(self, revised, streaming, denials, reason):
+                revised = owner.review_gate.prepare(revised)
+                retry_event = {"type": "provider_exchange", "at": utcnow(), "request": revised,
+                               "response_chunks": [], "compaction": False, reason: True}
+                owner.events.append(retry_event)
+                with owner.client.stream("POST", owner.base_url + "/chat/completions",
+                        json=revised, headers={"Authorization": "Bearer " + owner.api_key}) as retry_response:
+                    retry_event["status"] = retry_response.status_code
+                    retry_event["content_type"] = retry_response.headers.get("content-type", "application/json")
+                    retry_response.raise_for_status()
+                    self.reviewed_response(retry_response, retry_event,
+                        ReplyProgress(owner.on_progress) if owner.on_progress else None,
+                        already_started=streaming, denials=denials)
+
             def reviewed_response(self, response, event, progress, *, already_started=False, denials=0):
                 # No tool-call bytes reach the engine until the operator approves.
                 # SSE comments keep the engine connection alive while a person reads.
@@ -431,19 +445,12 @@ class CaptureProxy:
                                 "content": str(denied) + " Nothing was executed. Propose a different in-scope action "
                                            "with a purpose, or ask the user for clarification. Do not bypass the denial.",
                             }]
-                            revised = owner.review_gate.prepare(revised)
-                            retry_event = {"type": "provider_exchange", "at": utcnow(), "request": revised,
-                                           "response_chunks": [], "compaction": False, "sentinel_revision": True}
-                            owner.events.append(retry_event)
-                            with owner.client.stream("POST", owner.base_url + "/chat/completions",
-                                    json=revised, headers={"Authorization": "Bearer " + owner.api_key}) as retry_response:
-                                retry_event["status"] = retry_response.status_code
-                                retry_event["content_type"] = retry_response.headers.get("content-type", "application/json")
-                                retry_response.raise_for_status()
-                                self.reviewed_response(retry_response, retry_event,
-                                    ReplyProgress(owner.on_progress) if owner.on_progress else None,
-                                    already_started=streaming, denials=denials + 1)
-                            return
+                            return self.request_revision(revised, streaming, denials + 1, "sentinel_revision")
+                    elif not event.get("compaction"):
+                        revised = owner.review_gate.correct_chat_proposal(reply, event["request"])
+                        if revised is not None:
+                            event["chat_proposal"] = True
+                            return self.request_revision(revised, streaming, denials, "proposal_revision")
                     # Forward only the parsed, reviewed choice. Extra choices, legacy
                     # function_call fields or other unreviewed provider extensions cannot
                     # bypass the gate. Keep the original provider bytes in capture.
@@ -621,7 +628,7 @@ class CaptureProxy:
             previous = current
         # Rejected proposals are preserved as audit evidence, never presented as
         # executed training examples. The engine only saw the final approved call.
-        if any(e.get("review_denied") for e in exchanges):
+        if any(e.get("review_denied") or e.get("chat_proposal") for e in exchanges):
             complete = False
         return messages, last["request"].get("tools", []), complete
 
