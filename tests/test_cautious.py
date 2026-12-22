@@ -376,6 +376,48 @@ def test_legacy_function_call_is_rejected(gate):
     assert not records(gate)
 
 
+@pytest.mark.parametrize("next_call", [False, True])
+def test_late_engine_events_after_exit_result_still_require_completion(gate, next_call, monkeypatch):
+    first = gate.stage(proposal(), request())
+    gate.decide(first, True)
+    gate.wait(first)
+    gate.prepare({"messages": [{"role": "tool", "tool_call_id": "call-1",
+                                "content": "Process exited with code 0\nOutput:\nDone"}]})
+    # The engine's stdout is drained separately from the next HTTP request.
+    item = {"type": "command_execution", "id": "item-1"}
+    gate.observe({"type": "item.started", "item": item})
+    reply = {"role": "assistant", "content": "Done."}
+    if next_call:
+        reply = proposal()
+        reply["tool_calls"][0]["id"] = "call-2"
+    waiting = threading.Event()
+    original = gate.condition.wait
+
+    def wait(timeout):
+        waiting.set()
+        return original(timeout)
+
+    monkeypatch.setattr(gate.condition, "wait", wait)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        future = pool.submit(gate.stage, reply, request())
+        assert waiting.wait(timeout=1) and not future.done()
+        gate.observe({"type": "item.completed", "item": item})
+        assert bool(future.result(timeout=1)) == next_call
+        if next_call:
+            assert gate.pending["decision"] is None
+
+
+def test_unconfirmed_command_is_not_cleared_by_stdout_alone(gate):
+    action = gate.stage(proposal(), request())
+    gate.decide(action, True)
+    gate.wait(action)
+    item = {"type": "command_execution", "id": "item-1"}
+    gate.observe({"type": "item.started", "item": item})
+    gate.observe({"type": "item.completed", "item": item})
+    with pytest.raises(ReviewStopped, match="unconfirmed"):
+        gate.stage({"role": "assistant", "content": "Done."}, request())
+
+
 def test_running_executable_requires_polling_exact_session_before_next_action(gate):
     first = gate.stage(proposal(), request())
     gate.decide(first, True)

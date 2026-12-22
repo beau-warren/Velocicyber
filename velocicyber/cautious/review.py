@@ -161,12 +161,23 @@ class ReviewGate:
         if self.record:
             self.record(row)
 
+    def _execution_pending(self):
+        with self.condition:
+            # HTTP tool results and engine stdout are independent. A late start
+            # can arrive after a confirmed exit, just before the matching end.
+            if (self.active_commands and not self.execution_unresolved and self.current_action
+                    and self.current_action["call"]["id"] in self.reported_results):
+                self.condition.wait_for(lambda: self.closed or not self.active_commands, timeout=2)
+            if self.closed:
+                raise ReviewStopped("Assessment review stopped while checking execution status.")
+            return self.execution_unresolved or bool(self.active_commands)
+
     def stage(self, reply, request, *, summary_only=False):
         if reply.get("function_call"):
             raise ReviewStopped("Legacy function calls cannot bypass action review.")
         calls = reply.get("tool_calls") or []
         if not calls:
-            if not summary_only and (self.execution_unresolved or self.active_commands):
+            if not summary_only and self._execution_pending():
                 raise ReviewStopped("The model ended with an execution still running or unconfirmed. Inspect its result before continuing.")
             return None
         if len(calls) != 1:
@@ -200,7 +211,7 @@ class ReviewGate:
         if not isinstance(call.get("id"), str) or not call["id"]:
             raise ReviewStopped("Missing tool-call identity; nothing was executed.")
         with self.condition:
-            if (self.active_commands or self.execution_unresolved) and function["name"] != "write_stdin":
+            if function["name"] != "write_stdin" and self._execution_pending():
                 raise ReviewStopped("The previous executable is still running or its result is unconfirmed. Poll it before proposing another action.")
             if function["name"] == "write_stdin" and (
                 self.running_session is None or str(arguments.get("session_id")) != self.running_session
@@ -342,6 +353,7 @@ class ReviewGate:
                     self.active_commands.add(item.get("id"))
                 elif event.get("type") == "item.completed":
                     self.active_commands.discard(item.get("id"))
+                    self.condition.notify_all()
 
     def network_action(self, summary, details):
         with self.condition:
