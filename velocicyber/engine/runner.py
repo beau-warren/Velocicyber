@@ -15,7 +15,7 @@ from velocicyber.cautious.emergency import EmergencyGate, validate_model
 from velocicyber.cautious.github_source import import_snapshot
 from velocicyber.cautious.identity import ASSESSMENT_STATES, EMERGENCY_MODE, MODE, mode_label
 from velocicyber.cautious.network import AssessmentNetwork
-from velocicyber.cautious.review import INSTRUCTIONS, ReviewGate
+from velocicyber.cautious.review import ASSISTED_CHECKS, INSTRUCTIONS, ReviewGate
 from velocicyber.cautious.runtime import CautiousRuntime
 from velocicyber.cautious.storage import activate, load_identity
 from velocicyber.datasets.pipeline import (
@@ -110,6 +110,31 @@ class Engine:
         self._journal = activate(session, self.scrubber, identity, exceptions, required, mode=mode)
         self.state.journal_enabled = True
         return session
+
+    @property
+    def assisted(self):
+        return bool(self.session and self.session.metadata.get("mode") == MODE
+                    and self.session.preapproved_scope)
+
+    def validate_assisted(self):
+        if self.state.sandbox_open or not self.state.journal_enabled or self._journal_failed:
+            raise RuntimeError("Assisted approval requires the locked workspace and an active journal.")
+        self.validate_workspace()
+
+    def set_assisted(self, enabled):
+        if self.running or not self.session or self.session.metadata.get("mode") != MODE:
+            raise RuntimeError("Change approval mode only in an idle Cautious & Professional assessment.")
+        if not enabled:
+            self.session.preapproved_scope = None
+        else:
+            self.validate_assisted()
+        scope = restore_consent(self)["scope_sha256"] if enabled else None
+        self.journal().add("approval mode selected",
+            "Operator preapproved fixed local checks with CyberSeek review." if enabled else
+            "Operator selected Manual approval for every action.",
+            evidence={"actor": "operator", "scope_sha256": scope,
+                      "preapproved_checks": list(ASSISTED_CHECKS) if enabled else []}, pending=False)
+        self.session.preapproved_scope = scope
 
     def validate_emergency_release(self):
         if not self.emergency or self.state.sandbox_open or not self.state.journal_enabled or self._journal_failed:
@@ -223,9 +248,13 @@ class Engine:
         )
         mode = EMERGENCY_INSTRUCTIONS if self.emergency else INSTRUCTIONS if self.cautious else ""
         if self.cautious and session.metadata.get("sentinel_review", {}).get("enabled"):
+            mode += "\nCyberSeek reviews every summary and exact action against SCOPE.MD. "
             mode += (
-                "\nCyberSeek reviews every summary and exact action against SCOPE.MD, and advises the operator. "
-                "Only the operator approves execution; a positive sentinel recommendation is not permission. "
+                "The operator has preapproved only these exact local checks with CyberSeek approval: "
+                + ", ".join(ASSISTED_CHECKS) + ". All other actions require individual operator approval. "
+                if self.assisted else "Only the operator approves execution; a positive sentinel recommendation is not permission. "
+            )
+            mode += (
                 "A denial is NOT execution. Use its explanation to propose a different in-scope action, "
                 "or ask the operator for clarification. Never evade a denial. Human-only approvals, "
                 "including network uses, verification and interactive input, still require the operator.\n"
@@ -270,6 +299,8 @@ class Engine:
         if self.running:
             raise RuntimeError("Stop the current task before switching conversations.")
         if self.session and self.session.metadata["id"] == session_id:
+            if self.assisted:
+                self.set_assisted(False)
             return self.session
         saved = self.sessions.open(session_id, allow_external_workspace=self.state.sandbox_open)
         try:

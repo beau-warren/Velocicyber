@@ -1,4 +1,4 @@
-"""Required CyberSeek advice before human approval in Cautious mode."""
+"""Required CyberSeek review before execution in Cautious mode."""
 
 import asyncio
 import hashlib
@@ -152,7 +152,7 @@ class SentinelReviewer:
     def __init__(self, engine, gate, prompt, notify, client=None):
         self.engine, self.gate, self.prompt, self.notify = engine, gate, prompt, notify
         self.policy = restore_consent(engine)
-        self.gate.validate_release = lambda: restore_consent(engine)
+        self.gate.validate_release = self.validate_release
         self.model = self.policy["model"]
         self.scope = self.policy["scope_text"]
         self.profile = SENTINEL_MODELS[self.model]
@@ -160,6 +160,13 @@ class SentinelReviewer:
         self.tasks = set()
         self.closed = False
         self.collecting = engine.state.collection
+
+    def validate_release(self):
+        if self.engine.session is not self.gate.session:
+            raise ValueError("The assessment changed during review.")
+        if self.engine.assisted:
+            self.engine.validate_assisted()
+        return restore_consent(self.engine)
 
     def current(self, action):
         pending = self.gate.pending
@@ -182,8 +189,8 @@ class SentinelReviewer:
         task.add_done_callback(self.tasks.discard)
 
     def record(self, action, messages, verdict, response, error, latency):
-        self.gate.append("sentinel review", action, reviewer=self.model, verdict=verdict,
-                         error=error, scope_sha256=self.policy["scope_sha256"], latency_seconds=latency)
+        self.gate.record_review(action, reviewer=self.model, verdict=verdict, error=error,
+                                scope_sha256=self.policy["scope_sha256"], latency_seconds=latency)
         state = self.engine.state
         compacted = self.engine.session.metadata.get("context_compacted", False)
         if self.collecting and state.collection and (not compacted or state.allow_compaction):
@@ -228,15 +235,24 @@ class SentinelReviewer:
                              "recommended_actions": ["Retry when CyberSeek is available; inspect the saved proposal before repeating it."]})
                 return
             decision, reason = verdict["decision"], verdict["reason"]
-            # Even a positive API judgment is advice. Only a person can release code.
-            status = "Denied" if decision == "deny" else (
-                "Approved (recommendation — confirm to execute)" if decision == "allow" else "Needs your review")
-            self.engine.state.sentinel_stage = "DENIED" if decision == "deny" else "NEEDS YOUR REVIEW"
+            approved = decision == "allow" and self.gate.approve_check(action["id"])
+            if approved:
+                status = "Approved"
+            elif decision == "deny":
+                status = "Denied"
+            elif self.engine.assisted:
+                status = "Human Review Required"
+            else:
+                status = "Approved (recommendation — confirm to execute)" if decision == "allow" else "Needs your review"
+            self.engine.state.sentinel_stage = ("APPROVED" if approved else
+                                                "DENIED" if decision == "deny" else "NEEDS YOUR REVIEW")
             self.notify({"type": "cautious.sentinel.verdict", "status": status, "reason": reason,
                          "model": self.profile.label, "action_id": action["id"],
                          "sentinel_summary": verdict["action_summary"],
                          "scope_quotes": verdict["scope_quotes"],
                          "recommended_actions": verdict["recommended_actions"]})
+            if approved:
+                return
             recommendations = "\nRecommended actions:\n" + "\n".join("- " + x for x in verdict["recommended_actions"])
             if decision == "deny":
                 self.gate.decide(action["id"], False, actor="sentinel:" + self.model,

@@ -19,7 +19,7 @@
 - `/gpu`: choose available GPU capacity and review price before launching a paid instance.
 - `/new` and `/resume`: start or resume a conversation.
 - `/journal`: ON/OFF for the activity journal; CLEAR resets it after confirmation.
-- `/Modes`: choose [**Cautious & Professional Mode**](modes.md) for per-action approval, required assessment identity, a locked sandbox, verified HTTP requests and named network exceptions. Choose [**Emergency Response Mode**](modes.md#emergency-response-mode) for continuous execution, mandatory journals and reactive CyberSeek observation; its UTC-date reference/start are prefilled and editable.
+- `/Modes`: choose [**Cautious & Professional Mode**](modes.md) for manual approval or [assistance with four local checks](modes.md#execution-approval), required assessment identity, a locked sandbox, verified HTTP requests and named network exceptions. Choose [**Emergency Response Mode**](modes.md#emergency-response-mode) for continuous execution, mandatory journals and reactive CyberSeek observation; its UTC-date reference/start are prefilled and editable.
 - `/sandbox`: choose an isolated workspace or access using your Linux account permissions.
 - `/sentinel`: choose Qwen, Granite or CyberSeek as the optional sentinel; use `/SCOPE — Edit scope restrictions` to edit `SCOPE/SCOPE.MD`.
 - `/data-collection`: enable collection, control compacted-session eligibility, or manually upload.
@@ -142,8 +142,9 @@ context and executable code. No local sentinel model is loaded for this option.
 In normal mode, the sentinel is a **reactive monitor**: actions can finish before
 its verdict. [**Cautious & Professional Mode**](modes.md) automatically starts CyberSeek as
 the required reviewer; there is no reviewer toggle or local-reviewer option.
-CyberSeek evaluates the summary/code, suggests next steps and requires your approval
-before execution. Failed or incomplete reviews block actions. Network uses and
+CyberSeek reviews the code and suggests next steps. **Manual** waits for you.
+Under `/Modes → Execution approval`, **Assisted** can approve four preapproved
+local checks. Failed or incomplete reviews block actions. Network uses and
 interactive input remain human-controlled. Neither mode guarantees correct scope
 judgment. Sentinel records use the same collection/upload controls
 and separate dataset; predictions are not verified labels. Review and correct them

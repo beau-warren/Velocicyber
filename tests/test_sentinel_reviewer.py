@@ -128,6 +128,114 @@ async def test_exact_action_waits_for_valid_verdict_or_human(settings, model, an
     engine.close()
 
 
+@pytest.mark.parametrize("cmd", ["pwd", "date -u", "ls", "ls -1"])
+async def test_assisted_requires_live_review_and_logs_exact_check(settings, cmd):
+    engine = Engine(settings, State(sentinel_enabled=True, sentinel_ready=True, sentinel_model="cyberseek"))
+    identity = setup(engine)
+    engine.set_assisted(True)
+    events, rows = [], []
+    gate = ReviewGate(engine.session, identity, events.append, record=rows.append)
+    reviewer = SentinelReviewer(engine, gate, "Check the workspace", events.append, Judge())
+    action_id = gate.stage(proposal(cmd), request())
+    assert not gate.approve_check(action_id)
+    with pytest.raises(ReviewStopped, match="human execution approval"):
+        gate.decide(action_id, True, actor="sentinel:cyberseek")
+    await reviewer.review(events[-1])
+    assert events[-1]["status"] == "Approved" and events[-1]["reason"] == json.loads(verdict())["reason"]
+    assert gate.pending["decision"] is True
+    gate.wait(action_id)
+    assert [r["kind"] for r in rows][:3] == ["staged", "sentinel review", "approved"]
+    for row in rows[-2:]:
+        assert row["actor"] == "sentinel:cyberseek" and row["reason"] == json.loads(verdict())["reason"]
+    gate.close()
+    await reviewer.close()
+    sid = engine.session.metadata["id"]
+    engine.close()
+    engine.resume_session(sid)
+    assert not engine.assisted
+    engine.close()
+
+
+@pytest.mark.parametrize("args", [
+    '{"cmd":"pwd","workdir":"/tmp"}', '{"cmd":"pwd","login":true}', '{"cmd":"ls","cmd":"pwd"}',
+    '{"cmd":"pwd; date -u"}', '{"cmd":"pwd > file"}', '{"cmd":"cat notes"}', '{"cmd":"ls .."}',
+    '{"cmd":"ls -a"}', '{"cmd":"ls | cat"}', '{"cmd":"pwd\\n"}',
+])
+async def test_assisted_requires_human_for_any_other_invocation(settings, args):
+    engine = Engine(settings, State(sentinel_enabled=True, sentinel_ready=True, sentinel_model="cyberseek"))
+    identity = setup(engine)
+    engine.set_assisted(True)
+    events = []
+    gate = ReviewGate(engine.session, identity, events.append)
+    reviewer = SentinelReviewer(engine, gate, "Check", events.append, Judge())
+    reply = proposal()
+    reply["tool_calls"][0]["function"]["arguments"] = args
+    gate.stage(reply, request())
+    await reviewer.review(events[-1])
+    assert events[-2]["status"] == "Human Review Required"
+    assert events[-1]["type"] == "cautious.review" and gate.pending["decision"] is None
+    gate.close()
+    await reviewer.close()
+    engine.close()
+
+
+@pytest.mark.parametrize("decision", ["deny", "human", "allow"])
+async def test_assisted_scope_decision_and_release_recheck(settings, decision):
+    engine = Engine(settings, State(sentinel_enabled=True, sentinel_ready=True, sentinel_model="cyberseek"))
+    identity = setup(engine)
+    engine.set_assisted(True)
+    events = []
+    gate = ReviewGate(engine.session, identity, events.append)
+    reviewer = SentinelReviewer(engine, gate, "Check", events.append, Judge(verdict(decision)))
+    action_id = gate.stage(proposal("pwd"), request())
+    await reviewer.review(events[-1])
+    if decision == "deny":
+        assert events[-1]["status"] == "Denied"
+        with pytest.raises(ReviewDenied):
+            gate.wait(action_id)
+    elif decision == "human":
+        assert events[-1]["type"] == "cautious.review" and gate.pending["decision"] is None
+    else:
+        engine.set_assisted(False)
+        with pytest.raises(ReviewStopped, match="expired"):
+            gate.wait(action_id)
+    gate.close()
+    await reviewer.close()
+    engine.close()
+
+
+@pytest.mark.parametrize("failure", ["journal", "scope", "sandbox", "missing_reason", "manual"])
+async def test_assisted_never_releases_without_operator_policy_and_valid_review(settings, failure):
+    engine = Engine(settings, State(sentinel_enabled=True, sentinel_ready=True, sentinel_model="cyberseek"))
+    identity = setup(engine)
+    if failure != "manual":
+        engine.set_assisted(True)
+    events, rows = [], []
+
+    def record(row):
+        if failure == "journal" and row["kind"] == "sentinel review":
+            raise OSError("Failed to write review")
+        rows.append(row)
+
+    gate = ReviewGate(engine.session, identity, events.append, record=record)
+    reviewer = SentinelReviewer(engine, gate, "Check", events.append,
+                                Judge('{"decision":"allow"}' if failure == "missing_reason" else verdict()))
+    gate.stage(proposal("pwd"), request())
+    if failure == "scope":
+        (settings.root / "SCOPE/SCOPE.MD").write_text("New scope")
+    if failure == "sandbox":
+        engine.state.sandbox_open = True
+    await reviewer.review(events[-1])
+    assert not any(r["kind"] == "approved" for r in rows)
+    if failure == "manual":
+        assert gate.pending["decision"] is None and events[-1]["type"] == "cautious.review"
+    else:
+        assert gate.closed
+    gate.close()
+    await reviewer.close()
+    engine.close()
+
+
 async def test_late_verdict_after_cancel_cannot_approve_another_action(settings):
     engine = Engine(settings, State(sentinel_enabled=True, sentinel_ready=True, sentinel_model="cyberseek"))
     identity = setup(engine)
@@ -468,7 +576,8 @@ async def test_sentinel_failure_to_record_verdict_never_approves(settings, monke
     engine.close()
 
 
-async def test_mode_setup_starts_cyberseek_without_toggle_and_shows_recommendations(settings, monkeypatch):
+@pytest.mark.parametrize("assisted", [False, True])
+async def test_mode_setup_starts_cyberseek_without_toggle_and_shows_recommendations(settings, monkeypatch, assisted):
     app = VelocicyberApp(settings, demo=True)
     assert not app.state.sentinel_enabled
     ready = asyncio.Event()
@@ -488,9 +597,21 @@ async def test_mode_setup_starts_cyberseek_without_toggle_and_shows_recommendati
     from textual.widgets import Input
 
     async with app.run_test(size=(110, 48)) as pilot:
+        app.open_modes()
+        await pilot.pause()
+        assert "approval" not in dict(app.screen.options)
+        await pilot.press("escape")
         app.open_assessment_setup()
         await pilot.pause()
         form = app.screen
+        assert not form.assisted
+        if assisted:
+            await pilot.click("#assessment-approval")
+            await pilot.pause()
+            assert app.screen.id == "approval-menu" and "date -u" in app.screen.details
+            await pilot.press("down", "enter")
+            await pilot.pause()
+            assert form.assisted
         for key, value in values.items():
             form.query_one("#assessment-" + key, Input).value = value
         assert not list(form.query("#assessment-sentinel"))
@@ -511,6 +632,17 @@ async def test_mode_setup_starts_cyberseek_without_toggle_and_shows_recommendati
         assert app.engine.session.metadata["sentinel_review"]["model"] == "cyberseek"
         assert app.state.sentinel_enabled and app.state.sentinel_model == "cyberseek"
         assert app.engine.cautious and not app.state.sandbox_open
+        assert app.engine.assisted == assisted
+        assert ("ASSISTED" in app.query_one("#mode-frame").border_title) == assisted
+        app.open_modes()
+        await pilot.pause()
+        assert "approval" in dict(app.screen.options)
+        await pilot.press(*"approval", "enter")
+        await pilot.pause()
+        assert app.screen.id == "approval-menu"
+        await pilot.press("enter")
+        await pilot.pause()
+        assert not app.engine.assisted
         app.engine_event({"type": "cautious.sentinel.reviewing", "model": "CyberSeek", "action": {
             "summary": "Read file", "call": proposal()["tool_calls"][0]}})
         assert app.activity == "Sentinel Reviewing..."

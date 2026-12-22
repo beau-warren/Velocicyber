@@ -323,12 +323,13 @@ def test_setup_storage_failure_never_reopens_normal_execution(settings, identity
     engine.close()
 
 
-@pytest.mark.parametrize("provider_stream,approved,resume", [
-    (False, True, False), (False, False, False), (True, True, False), (True, False, False),
-    (True, True, True), (False, False, True),
+@pytest.mark.parametrize("provider_stream,approved,resume,assisted", [
+    (False, True, False, False), (False, False, False, False), (True, True, False, False),
+    (True, False, False, False), (True, True, True, False), (False, False, True, False),
+    (True, True, False, True),
 ])
 async def test_api_model_change_still_requires_visible_human_approval_for_file_creation(
-    settings, native_engine, identity, monkeypatch, cautious_ready, approved, provider_stream, resume
+    settings, native_engine, identity, monkeypatch, cautious_ready, approved, provider_stream, resume, assisted
 ):
     from textual.widgets import Static, TextArea
 
@@ -336,7 +337,7 @@ async def test_api_model_change_still_requires_visible_human_approval_for_file_c
     from velocicyber.ui.cautious import ActionReview
 
     requests = []
-    proposal_number = 3 if resume else 1
+    proposal_number = 3 if resume else 2 if assisted else 1
     summary = "Create approved.txt inside the workspace with the text hello; no other files are changed."
 
     class Provider(BaseHTTPRequestHandler):
@@ -345,7 +346,11 @@ async def test_api_model_change_still_requires_visible_human_approval_for_file_c
 
         def do_POST(self):
             requests.append(json.loads(self.rfile.read(int(self.headers["Content-Length"]))))
-            if resume and len(requests) == 1:
+            if assisted and len(requests) == 1:
+                reply = {"role": "assistant", "content": "Show the workspace path before creating the file.",
+                         "tool_calls": [{"id": "check-fixture", "type": "function", "function": {
+                             "name": "exec_command", "arguments": json.dumps({"cmd": "pwd"})}}]}
+            elif resume and len(requests) == 1:
                 reply = {"role": "assistant", "content": "Ready for your next task."}
             elif resume and len(requests) == 2:
                 reply = {"role": "assistant", "content": "**Proposed call:** Create approved.txt.\nShall I proceed?"}
@@ -366,8 +371,8 @@ async def test_api_model_change_still_requires_visible_human_approval_for_file_c
                     function = reply["tool_calls"][0]["function"]
                     deltas = [
                         {"role": "assistant", "content": None},
-                        {"content": summary},
-                        {"tool_calls": [{"index": 0, "id": "file-fixture", "function": {
+                        {"content": reply["content"]},
+                        {"tool_calls": [{"index": 0, "id": reply["tool_calls"][0]["id"], "function": {
                             "name": function["name"], "arguments": None}}]},
                         {"tool_calls": [{"index": 0, "function": None}]},
                         {"tool_calls": [{"index": 0, "function": {
@@ -395,6 +400,8 @@ async def test_api_model_change_still_requires_visible_human_approval_for_file_c
     cautious_ready(app.engine)
     app.engine.activate_cautious(identity, [])
     original = app.engine.session
+    if assisted:
+        app.engine.set_assisted(True)
     target = app.engine.workspace / "approved.txt"
     staged = asyncio.Event()
     task = None
@@ -433,6 +440,10 @@ async def test_api_model_change_still_requires_visible_human_approval_for_file_c
             assert explanation.region.y < app.screen.query_one("#action-code", TextArea).region.y
             assert "approved.txt" in app.screen.query_one("#action-code", TextArea).text
             assert not target.exists() and not task.done() and len(requests) == proposal_number
+            if assisted:
+                journal = (original.folder / "JOURNAL.MD").read_text()
+                assert "sentinel:cyberseek" in journal and "The fixture action is within its test scope." in journal
+                assert any(m.get("role") == "tool" and "workspace" in m["content"] for m in requests[1]["messages"])
             if resume:
                 assert "Ready for your next task." in json.dumps(requests[1]["messages"])
                 assert "No action was staged or approved" in json.dumps(requests[2]["messages"])

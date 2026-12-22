@@ -82,8 +82,12 @@ availability errors.
   verification and Adverserial confidential-client checks remain enabled.
 - **Scope monitoring/review:** normal sentinel observation is asynchronous.
   **Cautious & Professional Mode** requires CyberSeek to review complete code/summary against the
-  consented scope, cite scope rules and recommend next steps. Only the human operator
-  approves execution. There is no local-reviewer or automatic-approval option in that mode.
+  consented scope, cite scope rules and recommend next steps. **Manual** requires
+  operator approval for each action. [**Assisted**](docs/modes.md#execution-approval)
+  lets the operator preapprove only exact workspace checks (`pwd`, `date -u`, `ls`,
+  `ls -1`). Each use requires a fresh CyberSeek allow decision. Paths and filenames
+  can be sensitive. All other actions require individual approval. Resuming resets
+  this choice to **Manual**.
 - **Repository checks:** GitHub CI runs on disposable hosted ARM64 runners with
   read-only repository access and a commit-pinned checkout action. Pull requests
   receive no provider credentials; native engine and sandbox tests must pass

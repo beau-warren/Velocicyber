@@ -41,6 +41,8 @@ def private_read(path, *, newline=None):
 class Conversation:
     def __init__(self, folder, lock, metadata):
         self.folder, self.lock, self.metadata = folder, lock, metadata
+        # Operator preapproval is scoped to this open conversation, never loaded from disk.
+        self.preapproved_scope = None
 
     @property
     def home(self):

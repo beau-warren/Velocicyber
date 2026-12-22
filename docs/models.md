@@ -440,8 +440,9 @@ the coding profile but uses the smaller review context.
 Normal sentinel observation reviews executable actions asynchronously and can stop
 an ongoing task. [**Cautious & Professional Mode**](modes.md) automatically starts CyberSeek
 as its required reviewer; local sentinels are unavailable in that mode. CyberSeek
-reviews each proposed summary/executable, recommends next steps and waits for your
-execution approval. Review failure blocks the action. Neither mode makes model
+reviews each proposed action and recommends next steps. You approve each action
+unless you preapprove the [four local checks](modes.md#execution-approval) in
+**Assisted**. Review failure blocks the action. Neither mode makes model
 judgments reliable or replaces the sandbox. See [data and sentinel behavior](usage.md#data-and-sentinel) for shared
 collection/upload permissions and the separate sentinel dataset.
 

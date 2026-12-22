@@ -403,7 +403,7 @@ class CaptureProxy:
                         already_started=streaming, denials=denials)
 
             def reviewed_response(self, response, event, progress, *, already_started=False, denials=0):
-                # No tool-call bytes reach the engine until the operator approves.
+                # No tool-call bytes reach the engine until the gate approves the exact invocation.
                 # SSE comments keep the engine connection alive while a person reads.
                 streaming = bool(event["request"].get("stream"))
                 if streaming and not already_started:

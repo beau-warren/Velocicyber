@@ -102,6 +102,8 @@ def status_guide():
 def transcript_text(message, kind="text"):
     if kind == "sentinel_summary":
         return Text(message, style="bold #ffffff")
+    if kind == "sentinel_approved":
+        return Text(message, style=f"bold {NEON_GREEN}")
     if kind == "sentinel_stop":
         return Text(message, style="bold #ff3b30")
     if kind == "command":
