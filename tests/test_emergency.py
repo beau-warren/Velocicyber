@@ -189,6 +189,7 @@ async def test_setup_defaults_editable_and_missing_end_never_authorized(settings
         form = AssessmentSetup(consent(settings, mode=mode), mode=mode)
         app.push_screen(form)
         await pilot.pause()
+        assert bool(form.query("#assessment-approval")) == (mode == MODE)
         assert bool(form.query_one("#assessment-reference", Input).value) == (mode == EMERGENCY_MODE)
         window = form.query_one("#assessment-utc_window", Input)
         start, end = window.value.split(" / ")
@@ -229,6 +230,12 @@ async def test_emergency_ui_frame_model_filter_and_no_approval_dialog(settings, 
         await app.workers.wait_for_complete()
         await pilot.pause()
         assert app.engine.emergency
+        with pytest.raises(RuntimeError, match="idle Cautious"):
+            app.engine.set_assisted(True)
+        app.open_modes()
+        await pilot.pause()
+        assert "approval" not in dict(app.screen.options)
+        await pilot.press("escape")
         assert app.screen_stack[0].has_class("emergency") and not app.screen_stack[0].has_class("cautious")
         frame = app.query_one("#mode-frame")
         assert frame.border_title == "EMERGENCY RESPONSE"

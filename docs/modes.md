@@ -5,7 +5,7 @@
 Choose a mode from `/Modes` to match the pace and oversight your assessment needs:
 
 - [**Emergency Response Mode**](#emergency-response-mode): fast, continuous action with scope monitoring, enforced safeguards and a mandatory journal.
-- [**Cautious & Professional Mode**](#cautious--professional-mode): CyberSeek advice and your approval before each action, with a persistent assessment record.
+- [**Cautious & Professional Mode**](#cautious--professional-mode): CyberSeek review before execution, manual approval by default and a persistent assessment record.
 
 **Normal Mode** keeps the existing workflow.
 
@@ -90,11 +90,27 @@ responder's judgment.
 
 ## ![Cautious & Professional Mode](../assets/docs/headings/h2-cautious--professional-mode.svg)
 
-Use **Cautious & Professional Mode** for assessments where you want to understand
-and approve every action before it executes. CyberSeek reviews the proposed
-summary and code, explains its recommendation, and leaves the execution decision
-to you. The mode keeps a mandatory journal and a locked sandbox, with a blue,
-pink and green frame identifying the assessment.
+Use **Cautious & Professional Mode** to review each action before execution.
+CyberSeek checks the summary and code against your scope. A blue, pink and
+green frame identifies the assessment. The journal stays on and the sandbox stays locked.
+
+<a name="execution-approval"></a>
+
+**Execution approval** is available during setup and under `/Modes → Execution approval`
+while this assessment is idle.
+
+- **Manual** (default) waits for you to approve each action.
+- **Assisted** lets you review and preapprove four fixed checks for the current
+  workspace. `pwd` shows its path, `date -u` shows UTC time, and `ls` or `ls -1`
+  lists visible top-level names. Results can reach the coding model, so check
+  whether paths and names may be shared before choosing this option.
+
+For every use, CyberSeek must allow the exact check and explain why it fits
+the approved scope. The frame shows **ASSISTED**. Extra arguments, changes of
+directory, file contents, edits, scripts, network operations and other actions
+still need your individual approval. The journal records the choice, decision,
+approver and reason. Switch back to **Manual** at any time between tasks.
+Leaving or resuming the assessment clears preapproval.
 
 <a name="start-an-assessment"></a>
 
@@ -182,26 +198,27 @@ the previous screen returns with the error.
 CyberSeek reviews the main model's complete summary and executable, explains its
 verdict with scope quotes, and recommends 1–4 concrete next steps: checks before
 approval, ways to verify results, or an in-scope alternative after a denial.
-The session and approval screen show this advice. **Recommendations never execute
-anything. You remain the execution approver.** The UI shows **Sentinel Reviewing...**,
-then an approval recommendation, **Denied**, or a request for your judgment.
+The UI shows **Sentinel Reviewing...** followed by the verdict and reason.
+In **Assisted**, **Approved** releases an eligible check. **Human Review Required**
+opens the usual dialog when the action needs you or the reviewer is unsure.
+**Denied** blocks the action in either setting.
 
 Qwen, Granite and other sentinel models cannot replace CyberSeek in this mode;
 Sentinel OFF is also locked. Leave the mode to change these settings. The main
 coding model can still use Pi, Lambda or API inference. Switching coding models
 preserves the active assessment, conversation, approved scope, identity, journal
-and per-action approval. Use `/Modes → Normal` or `/new` to leave it explicitly.
+and approval setting. Use `/Modes → Normal` or `/new` to leave it explicitly.
 **Normal Mode** retains its existing sentinel choices and reactive observation.
 
-CyberSeek recommendations retain human confirmation under
-[Adverserial's published terms, section 6](https://adverserial.ai/terms).
+Review commands, assumptions, targets and likely consequences before granting
+permission, including preapproval. See [Adverserial’s terms, section 6](https://adverserial.ai/terms).
 Network requests/exceptions, identity verification and interactive executable
 input remain operator-controlled. The reviewer cannot loosen the sandbox,
 identity checks, UTC window or named-exception requirements.
 
 A denial withholds the executable and sends the reason and suggested next steps
 to both you and the coding model. The model may propose a different in-scope
-action, which is reviewed again and still needs your approval. Three consecutive
+action, which gets a fresh review. Three consecutive
 denied proposals pause for operator input. Human rejection stops the task.
 Unavailable, malformed or incomplete CyberSeek reviews block execution; there is
 no fallback to another reviewer or to unreviewed execution. Retry when review is
@@ -225,7 +242,7 @@ or changing external systems.
 The model must provide a short purpose beside one complete tool invocation.
 If the model describes a proposed call and asks for approval in chat, the harness
 can request a structured call once before the first action of the turn. This
-uses one additional model request. Only the review dialog grants approval.
+uses one additional model request. Chat messages cannot grant approval.
 If the model repeats the chat request, the harness pauses and tells you why.
 The approval screen shows **CyberSeek summary** in bold white for actions reviewed
 by CyberSeek. It explains what the call would do, which files or targets it would
@@ -339,7 +356,7 @@ There is no general “open networking” switch within this mode.
 `/resume` identifies **Cautious & Professional Mode** sessions by the mode name and
 assessment reference (`SEC-YYYYMMDD`), including assessments saved before the first
 model turn. It restores the fixed identity, verified target records, named exception catalog and locked sandbox.
-Every new action still requires fresh human approval after CyberSeek review. If initial setup itself is interrupted,
+Execution approval returns to **Manual**. If initial setup itself is interrupted,
 that entry is marked SETUP INCOMPLETE and cannot execute; start a new assessment.
 After an interruption, inspect
 actual effects before repeating a command: it may have completed before the crash.

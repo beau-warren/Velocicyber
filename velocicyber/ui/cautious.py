@@ -21,6 +21,22 @@ from velocicyber.cautious.identity import (
     mode_label,
 )
 from velocicyber.cautious.network import exception_list, target
+from velocicyber.cautious.review import ASSISTED_CHECKS
+from velocicyber.ui.widgets import Menu
+
+
+def approval_menu():
+    return Menu("Cautious & Professional · Execution approval", [
+        (False, "Manual · I approve each action (default)"),
+        (True, "Assisted · Preapprove these checks with CyberSeek"),
+    ], id="approval-menu", details=(
+        "Review these exact commands for the current workspace before choosing Assisted.\n\n"
+        + "\n".join(f"{cmd:9} {effect}" for cmd, effect in ASSISTED_CHECKS.items())
+        + "\n\nResults, including names, may reach the coding model. CyberSeek must allow each use "
+        "under SCOPE.MD. A denial blocks the action. Uncertainty, any changes to the commands and "
+        "all other actions need your individual approval.\n\nApplies until you switch to Manual "
+        "or leave this assessment. Resume starts in Manual."
+    ))
 
 
 def visible(text):
@@ -50,6 +66,7 @@ class AssessmentSetup(ModalScreen):
     def __init__(self, reviewer=None, *, scope_path="SCOPE/SCOPE.MD", mode=MODE, workspace=None):
         super().__init__(id="assessment-setup")
         self.mode = mode
+        self.assisted = False
         self.defaults = emergency_defaults() if mode == EMERGENCY_MODE else {"utc_window": cautious_window()}
         self.reviewer = reviewer
         self.scope_path = str(scope_path)
@@ -71,6 +88,8 @@ class AssessmentSetup(ModalScreen):
                             "Changed scope needs a new assessment.", markup=False)
                 yield TextArea(visible(self.reviewer["scope_text"]) if self.reviewer else "No valid scope configured.",
                                id="assessment-scope", read_only=True, soft_wrap=True)
+                if self.mode == MODE:
+                    yield Button("Execution approval · Manual", id="assessment-approval")
                 for key, label in FIELDS:
                     yield Label(label, markup=False)
                     yield Input(value=self.defaults.get(key, ""), id="assessment-" + key)
@@ -87,7 +106,7 @@ class AssessmentSetup(ModalScreen):
                     yield Label("Names are not permissions: every use waits for explicit approval.", markup=False)
                     yield Label("Required reviewer: CyberSeek — starts automatically when you confirm this mode.", markup=False)
                     yield Label("CyberSeek reviews the full summary/code against SCOPE.MD and suggests next steps. "
-                                "You approve each executable. Other sentinel models and automatic approvals are disabled.", markup=False)
+                                "Manual waits for you every time. Assisted covers only the listed local checks.", markup=False)
                 if self.mode == MODE and self.workspace is not None:
                     yield Label("Optional GitHub source · leave blank to request it in chat later.", markup=False)
                     yield Input(placeholder="Source repo (owner/repo)", id="github-repo")
@@ -103,10 +122,18 @@ class AssessmentSetup(ModalScreen):
     def on_mount(self):
         self.query_one("#assessment-scope", TextArea).focus()
 
+    def approval_selected(self, choice):
+        if self.mode == MODE and choice is not None:
+            self.assisted = choice is True
+            self.query_one("#assessment-approval", Button).label = (
+                "Execution approval · " + ("Assisted" if self.assisted else "Manual"))
+
     @on(Button.Pressed)
     def pressed(self, event):
         event.stop()
-        if event.button.id == "assessment-cancel":
+        if event.button.id == "assessment-approval" and self.mode == MODE:
+            self.app.push_screen(approval_menu(), self.approval_selected)
+        elif event.button.id == "assessment-cancel":
             self.dismiss(None)
         elif event.button.id == "assessment-edit":
             self.identity = None
@@ -143,7 +170,8 @@ class AssessmentSetup(ModalScreen):
             emergency = self.mode == EMERGENCY_MODE
             preview.load_text(self.identity.description() + "\n\nSentinel reviewer: "
                               + ("CyberSeek (required; reactive observer, no per-action wait)" if emergency else
-                                 "CyberSeek (required; human approves execution)") + " · SCOPE SHA-256 " + self.reviewer["scope_sha256"]
+                                 "CyberSeek (Assisted)" if self.assisted else
+                                 "CyberSeek (Manual, you approve execution)") + " · SCOPE SHA-256 " + self.reviewer["scope_sha256"]
                               + "\n\nApproved SCOPE.MD contents:\n" + visible(self.reviewer["scope_text"])
                               + ("\n\nExact exceptions authorized for this scope/window:\n" if emergency else
                                  "\n\nDeclared exceptions (not approvals):\n")
@@ -151,7 +179,10 @@ class AssessmentSetup(ModalScreen):
                 "\n\nConfirming activates the mode, turns the journal ON, and clears this session's "
                 "existing journal. Original conversation logs remain. "
                 + ("New actions execute continuously without individual approval; CyberSeek can react after "
-                   "an action has already completed. " if emergency else "Every proposed action needs fresh approval. ")
+                   "an action has already completed. " if emergency else
+                   "You preapprove only " + ", ".join(ASSISTED_CHECKS) + " with CyberSeek review. "
+                   "Everything else needs your approval. " if self.assisted else
+                   "Every proposed action needs fresh approval. ")
                 + "Filesystem/network sandbox settings are locked; an external "
                 "workspace returns to the default workspace. Automatic verifiers are disabled; "
                 "the main model can perform checks under this mode policy. Identity starts "

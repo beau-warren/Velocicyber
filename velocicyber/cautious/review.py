@@ -14,12 +14,32 @@ from velocicyber.journal import append_private
 # Do not expose multiplexers, subagents, arbitrary MCP tools or engine configuration tools.
 # One approval covers one visible tool invocation; scripts can still contain several commands.
 TOOLS = frozenset({"exec_command", "write_stdin", "read", "write", "edit", "glob", "grep", "apply_patch"})
+# Exact, operator-reviewed checks only. Never interpret shell syntax or accept options.
+ASSISTED_CHECKS = {
+    "pwd": "Show the default workspace path",
+    "date -u": "Show the current UTC time",
+    "ls": "List visible top-level workspace names",
+    "ls -1": "List the same names, one per line",
+}
+
+
+def fixed_check(call):
+    if set(call) != {"id", "type", "function"} or call["type"] != "function":
+        return False
+    function = call["function"]
+    if set(function) != {"name", "arguments"} or function["name"] != "exec_command":
+        return False
+    # Keep duplicate keys visible. No workdir, environment, interactive or shell overrides.
+    pairs = json.loads(function["arguments"], object_pairs_hook=list)
+    return any(pairs == [("cmd", cmd)] for cmd in ASSISTED_CHECKS)
+
+
 INSTRUCTIONS = (
     "\nCAUTIOUS & PROFESSIONAL: Before EVERY tool call, include a short, plain-language "
     "purpose in the SAME assistant response's content. State intended effects and risks. "
     "Submit exactly ONE native tool call in tool_calls alongside that purpose. Submitting "
-    "the call opens the review dialog before execution. Do not ask for approval in chat "
-    "or wait for a chat confirmation. Ask questions only for missing information. The operator "
+    "the call starts review before execution. Do not ask for approval in chat "
+    "or wait for a chat confirmation. Ask questions only for missing information. The harness "
     "must approve each invocation. No parallel calls, subagents, detached commands, background "
     "jobs, or unattended loops. Prefer small, reviewable steps. An approval is only for the "
     "exact displayed invocation, never for follow-up actions. Do not claim execution before "
@@ -56,6 +76,7 @@ class ReviewGate:
         self.record = record
         self.condition = threading.Condition()
         self.pending = None
+        self.reviewed = None
         self.closed = False
         self.seen = set()
         self.requested_proposal = False
@@ -120,7 +141,7 @@ class ReviewGate:
             "Your previous answer asked for approval in chat. No action was staged or approved. "
             "If the requested work is clear and in scope, submit one native tool call in tool_calls "
             "with a brief plain-language purpose in content in the same response. The harness will "
-            "ask the operator before execution. If information is missing, ask a specific question."
+            "review it before execution. If information is missing, ask a specific question."
         )
         if messages and messages[0].get("role") == "system" and isinstance(messages[0].get("content"), str):
             messages[0]["content"] += "\n\n" + guidance
@@ -140,12 +161,23 @@ class ReviewGate:
         if self.record:
             self.record(row)
 
+    def _execution_pending(self):
+        with self.condition:
+            # HTTP tool results and engine stdout are independent. A late start
+            # can arrive after a confirmed exit, just before the matching end.
+            if (self.active_commands and not self.execution_unresolved and self.current_action
+                    and self.current_action["call"]["id"] in self.reported_results):
+                self.condition.wait_for(lambda: self.closed or not self.active_commands, timeout=2)
+            if self.closed:
+                raise ReviewStopped("Assessment review stopped while checking execution status.")
+            return self.execution_unresolved or bool(self.active_commands)
+
     def stage(self, reply, request, *, summary_only=False):
         if reply.get("function_call"):
             raise ReviewStopped("Legacy function calls cannot bypass action review.")
         calls = reply.get("tool_calls") or []
         if not calls:
-            if not summary_only and (self.execution_unresolved or self.active_commands):
+            if not summary_only and self._execution_pending():
                 raise ReviewStopped("The model ended with an execution still running or unconfirmed. Inspect its result before continuing.")
             return None
         if len(calls) != 1:
@@ -179,7 +211,7 @@ class ReviewGate:
         if not isinstance(call.get("id"), str) or not call["id"]:
             raise ReviewStopped("Missing tool-call identity; nothing was executed.")
         with self.condition:
-            if (self.active_commands or self.execution_unresolved) and function["name"] != "write_stdin":
+            if function["name"] != "write_stdin" and self._execution_pending():
                 raise ReviewStopped("The previous executable is still running or its result is unconfirmed. Poll it before proposing another action.")
             if function["name"] == "write_stdin" and (
                 self.running_session is None or str(arguments.get("session_id")) != self.running_session
@@ -197,7 +229,8 @@ class ReviewGate:
                 raise ReviewStopped("Review closed, concurrent, or duplicated; no action was released.")
             self.seen.add(call["id"])
             self.append("staged", action)
-            self.pending = {**action, "decision": None}
+            self.reviewed = None
+            self.pending = {**copy.deepcopy(action), "decision": None}
         self.notify({"type": "cautious.review", **action})
         return action["id"]
 
@@ -206,17 +239,52 @@ class ReviewGate:
             pending = self.pending
             if self.closed or not pending or pending["id"] != action_id or pending["decision"] is not None:
                 return False
+            if approved and self.session.metadata.get("sentinel_review", {}).get("requires_human_approval") and actor != "operator":
+                raise ReviewStopped("Cautious & Professional requires human execution approval; a model recommendation cannot release code.")
             if approved:
-                if self.session.metadata.get("sentinel_review", {}).get("requires_human_approval") and actor != "operator":
-                    raise ReviewStopped("Cautious & Professional requires human execution approval; a model recommendation cannot release code.")
                 self.identity.check_window()
                 self.validate_release()
-            action = {key: value for key, value in pending.items() if key != "decision"}
-            self.append("approved" if approved else "rejected", action, actor=actor, reason=reason)
-            pending.update(actor=actor, reason=reason, retry=bool(retry))
-            pending["decision"] = approved is True
-            self.condition.notify_all()
-            return True
+            return self._decide_locked(pending, approved, actor, reason, retry)
+
+    def _decide_locked(self, pending, approved, actor, reason, retry=False):
+        action = {key: value for key, value in pending.items() if key != "decision"}
+        self.append("approved" if approved else "rejected", action, actor=actor, reason=reason)
+        pending.update(actor=actor, reason=reason, retry=bool(retry))
+        pending["decision"] = approved is True
+        self.condition.notify_all()
+        return True
+
+    def record_review(self, action, *, reviewer, verdict, scope_sha256, **details):
+        """Bind the live review to the exact staged action after both audit writes."""
+        with self.condition:
+            pending = self.pending
+            if (self.closed or not pending or pending["decision"] is not None
+                    or any(action.get(k) != v for k, v in pending.items() if k != "decision")):
+                raise ReviewStopped("The proposal changed during review.")
+            self.append("sentinel review", action, reviewer=reviewer, verdict=verdict,
+                        scope_sha256=scope_sha256, **details)
+            if (reviewer == "cyberseek" and verdict and verdict["decision"] == "allow"
+                    and scope_sha256 == getattr(self.session, "preapproved_scope", None)):
+                self.reviewed = (action["id"], action["sha256"], verdict["reason"])
+
+    def _preapproved(self, pending, policy):
+        return (self.session.metadata.get("mode") == MODE
+                and bool(getattr(self.session, "preapproved_scope", None))
+                and policy and policy.get("model") == "cyberseek"
+                and policy.get("requires_human_approval") is True
+                and policy.get("scope_sha256") == self.session.preapproved_scope
+                and not pending["network"] and fixed_check(pending["call"]))
+
+    def approve_check(self, action_id):
+        with self.condition:
+            pending = self.pending
+            if (self.closed or not pending or pending["decision"] is not None or not self.reviewed
+                    or pending["id"] != action_id or self.reviewed[:2] != (action_id, pending["sha256"])):
+                return False
+            self.identity.check_window()
+            if not self._preapproved(pending, self.validate_release()):
+                return False
+            return self._decide_locked(pending, True, "sentinel:cyberseek", self.reviewed[2])
 
     def wait(self, action_id, heartbeat=lambda: None):
         while True:
@@ -233,9 +301,12 @@ class ReviewGate:
                         self.condition.notify_all()
                         raise ReviewStopped("Operator rejected the proposed action; it was not executed.")
                     self.identity.check_window()
-                    self.validate_release()
+                    policy = self.validate_release()
+                    if pending["actor"] == "sentinel:cyberseek" and not self._preapproved(pending, policy):
+                        raise ReviewStopped("Assisted approval expired before release.")
                     action = {key: value for key, value in pending.items() if key != "decision"}
-                    self.append("released — execution result pending", action)
+                    self.append("released — execution result pending", action,
+                                actor=pending["actor"], reason=pending["reason"])
                     if not action["network"]:
                         self.current_action = action
                         self.calls[action["call"]["id"]] = action
@@ -282,6 +353,7 @@ class ReviewGate:
                     self.active_commands.add(item.get("id"))
                 elif event.get("type") == "item.completed":
                     self.active_commands.discard(item.get("id"))
+                    self.condition.notify_all()
 
     def network_action(self, summary, details):
         with self.condition:
@@ -317,7 +389,7 @@ def recovery_notice(session):
     path = session.folder / "cautious-actions.jsonl"
     if path.exists():
         return (
-            "Previous approvals have expired. Inspect the saved action log and actual results "
+            "Previous approvals have expired. Manual approval is active. Inspect the saved action log and actual results "
             "before repeating an interrupted command; execution may have completed before the crash."
         )
     return "Assessment restored. Every new action requires fresh approval."
