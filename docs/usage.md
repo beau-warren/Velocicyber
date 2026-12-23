@@ -86,12 +86,6 @@ server evidence for the latest request. Choose a **Partial** record when the
 server logged no identity headers. The journal references the private record.
 Partial records grant no network access.
 
-Under **Admin email**, review a pasted reply or a plain-text `.eml` file before
-saving it. `JOURNAL.MD` records the request reference, reported sender and date
-when available, your response classification, edited comment and a SHA-256
-digest of the input. The harness skips identical imports within the session.
-Keep original messages separately.
-
 Entries include UTC timestamps, model/workspace/scope-version context, proposed
 tools, observed command/file results, interruptions, compaction and sentinel
 notices. References point to the session transcript using event hashes and
