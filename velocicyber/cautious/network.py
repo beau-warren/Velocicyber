@@ -432,8 +432,21 @@ class AssessmentNetwork:
             verified = self.data["targets"].get(destination["key"])
             expected = hashlib.sha256(json.dumps(self.identity.headers(), sort_keys=True).encode()).hexdigest()
             if not verified or verified.get("identity_sha256") != expected:
-                self.audit("unverified target blocked — nothing sent", {"target": destination})
-                raise PermissionError("Target identity is not verified. Use /Modes > Verify target before assessment requests.")
+                # The target is already blocked. Use the same display status as /Modes
+                # so an archived partial log isn't mistaken for a failed save.
+                status = self.verification_statuses().get(destination["key"], "UNVERIFIED")
+                self.audit("unverified target blocked — nothing sent",
+                           {"target": destination, "verification_status": status})
+                if status == "PARTIALLY VERIFIED":
+                    raise PermissionError(
+                        "PARTIALLY VERIFIED. A matching server log is saved, but receipt of both identity "
+                        "headers is not verified. Nothing was sent. Do not retry. Pause live work until the "
+                        "operator confirms VERIFIED in /Modes > Target log."
+                    )
+                raise PermissionError(
+                    "UNVERIFIED. Target identity is not verified. Nothing was sent. Do not retry. "
+                    "Only the operator can verify a target in /Modes."
+                )
             details = {"operation": "http", "target": destination, "method": method,
                        "headers": {**headers, **self.identity.headers()}, "body_base64": value.get("body_base64", ""),
                        "verification": verified}
