@@ -178,7 +178,9 @@ during an active upload. See [model staging](docs/usage.md#first-session) for de
 | [**![Emergency Response Mode](assets/docs/modes/emergency-response.svg)**](docs/modes.md#emergency-response-mode) | Live incidents using M.O.G. (64K or 1M), Cyber-Frost 35B, SAGE or Ergo on Lambda | Actions run one at a time without waiting for your approval. CyberSeek monitors scope and can stop ongoing work, but an action may finish before its review. | Required |
 
 Both assessment workflows lock the sandbox and enforce the authorized UTC window.
-You verify each target before sending assessment traffic. In **Cautious & Professional Mode**,
+Use `/Modes → Target log` to check [verification status](docs/modes.md#verify-before-assessment-traffic)
+or save partial logs for the journal. Only verified targets can receive assessment HTTP requests.
+In **Cautious & Professional Mode**,
 you can specify a GitHub source at setup or ask the agent to import it in chat. See the
 [mode guide](docs/modes.md) for model eligibility, network exceptions and journal recovery.
 
