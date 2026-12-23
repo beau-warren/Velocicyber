@@ -72,7 +72,7 @@ def http_request(url):
 
 def test_no_assessment_traffic_before_verification_or_approval(policy, echo):
     url, received, _ = echo
-    with pytest.raises(PermissionError, match="not verified"):
+    with pytest.raises(PermissionError, match=r"^UNVERIFIED\..*Nothing was sent.*Do not retry"):
         policy.http(http_request(url + "/work"), lambda *_: pytest.fail("Unverified request reached approval"))
     assert not received
     result = policy.probe(url + "/echo", "127.0.0.1", "echo")
@@ -205,8 +205,10 @@ def test_partial_log_is_private_resumable_and_cannot_release_http(settings, iden
     partial_rows = [row for row in engine.journal().records() if row["kind"].startswith("PARTIALLY VERIFIED")]
     assert len(partial_rows) == 1 and partial_rows[0]["evidence"]["file"] == evidence.name
     assert record["raw_log_line"] not in journal and record["logged_at"] in journal
-    with pytest.raises(PermissionError, match="not verified"):
+    assert "PARTIALLY VERIFIED" in engine.execution_instructions(engine.session)
+    with pytest.raises(PermissionError, match=r"^PARTIALLY VERIFIED\..*log is saved.*Nothing was sent.*Do not retry"):
         policy.http(http_request(url + "/work"), lambda *_: pytest.fail("Reached approval"))
+    assert list(engine.journal().records())[-1]["evidence"]["verification_status"] == "PARTIALLY VERIFIED"
     assert len(requests) == 1
     policy.target_log(pid, json.dumps({"url": url, "received_at": probe["finished"][:19] + "Z",
                                        "headers": requests[0]["headers"]}))
@@ -215,6 +217,24 @@ def test_partial_log_is_private_resumable_and_cannot_release_http(settings, iden
     assert policy.record_partial_log(pid, json.dumps(record, indent=2))
     assert policy.verification_statuses()[key] == "VERIFIED"
     engine.close()
+
+
+def test_block_message_uses_origin_and_pin_across_multiple_exchanges(policy, echo):
+    url, requests, _ = echo
+    url = url.replace("127.0.0.1", "localhost")
+    first = policy.probe(url, "127.0.0.1", "target-log")["probe_id"]
+    policy.record_partial_log(first, json.dumps(partial_record(policy.data["probes"][first])))
+    policy.probe(url, "127.0.0.1", "target-log")
+    with pytest.raises(PermissionError, match="^PARTIALLY VERIFIED") as blocked:
+        policy.http(http_request(url + "/work"), lambda *_: pytest.fail("Reached approval"))
+    assert "Private server log" not in str(blocked.value)
+    # A different hostname, bare IP or changed pin must not inherit the record.
+    for other in (http_request(url.replace("localhost", "other.invalid")),
+                  http_request(url.replace("localhost", "127.0.0.1")),
+                  {**http_request(url), "connect_ip": "127.0.0.2"}):
+        with pytest.raises(PermissionError, match="^UNVERIFIED"):
+            policy.http(other, lambda *_: pytest.fail("Reached approval"))
+    assert not policy.data["targets"] and len(requests) == 2
 
 
 def test_partial_log_requires_a_matching_finished_probe(policy, echo):

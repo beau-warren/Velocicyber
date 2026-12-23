@@ -306,6 +306,8 @@ and pinned IP for this assessment. The newest exchange appears first.
 - 🔴 **UNVERIFIED** means no matching evidence is on file.
 - 🟡 **PARTIALLY VERIFIED** means a server record matches a verification GET,
   but receipt of the identity headers is unconfirmed. Assessment traffic stays blocked.
+  The agent sees that the log was saved and is instructed to pause live work.
+  Approving a command or repeating the request cannot change the verification status.
 - 🟢 **VERIFIED** means a full echo or log matched both identity headers.
   The assessment window and mode rules still apply.
 

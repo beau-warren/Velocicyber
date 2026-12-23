@@ -179,7 +179,8 @@ during an active upload. See [model staging](docs/usage.md#first-session) for de
 
 Both assessment workflows lock the sandbox and enforce the authorized UTC window.
 Use `/Modes → Target log` to check [verification status](docs/modes.md#verify-before-assessment-traffic)
-or save partial logs for the journal. Only verified targets can receive assessment HTTP requests.
+or save partial logs for the journal. Blocked requests report the target’s status to the agent.
+Only verified targets can receive assessment HTTP requests.
 In **Cautious & Professional Mode**,
 you can specify a GitHub source at setup or ask the agent to import it in chat. See the
 [mode guide](docs/modes.md) for model eligibility, network exceptions and journal recovery.
