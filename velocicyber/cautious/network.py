@@ -182,6 +182,9 @@ class AssessmentNetwork:
         self.connections = set()
         self.connections_lock = threading.Lock()
         self.cancelled = threading.Event()
+        self._load_policy()
+
+    def _load_policy(self):
         if not self.path.exists():
             raise ValueError("Assessment network policy is missing; do not run this session.")
         self.data = json.loads(private_read(self.path))
@@ -303,8 +306,13 @@ class AssessmentNetwork:
         destination = target(url, ip)
         with self.lock:
             self.require_live()
+            self._load_policy()
             started = now()
-            self.audit("operator approved verification exchange", {"target": destination, "evidence_kind": evidence_kind})
+            previous = self.latest_probe()
+            self.audit("operator approved verification exchange", {
+                "target": destination, "evidence_kind": evidence_kind,
+                "previous_probe_id": previous["id"] if previous else None,
+            })
             probe = {"id": uuid.uuid4().hex, "target": destination, "started": started, "finished": None,
                      "evidence_kind": evidence_kind, "result": None, "outcome": "sending"}
             self.data["probes"][probe["id"]] = probe
@@ -363,13 +371,33 @@ class AssessmentNetwork:
                 statuses[key] = "VERIFIED"
         return statuses
 
+    def latest_probe(self):
+        # Each approved GET is appended before dispatch. Never fall back to an
+        # older exchange, even if the latest was interrupted or has no evidence.
+        return next(reversed(self.data["probes"].values()), None)
+
+    def pending_probe(self):
+        probe = self.latest_probe()
+        if (probe and probe.get("finished") and type((probe.get("result") or {}).get("status")) is int
+                and self.verification_statuses()[probe["target"]["key"]] != "VERIFIED"):
+            return probe
+        return None
+
+    def evidence_probe(self, probe_id):
+        """Only the latest completed exchange can receive operator evidence."""
+        probe = self.latest_probe()
+        if not probe or probe.get("id") != probe_id:
+            raise ValueError("This exchange is no longer current. Reopen /Modes > Verify target.")
+        if not probe.get("finished") or type((probe.get("result") or {}).get("status")) is not int:
+            raise ValueError("The latest request has no completed exchange. Previous requests are read-only.")
+        return probe
+
     def record_partial_log(self, probe_id, text):
         """Archive supporting evidence separately from identity verification."""
         with self.lock:
             self.require_live()
-            probe = self.data["probes"].get(probe_id)
-            if not probe:
-                raise ValueError("Select a recorded verification exchange first.")
+            self._load_policy()
+            probe = self.evidence_probe(probe_id)
             match = partial_log_match(probe, log_payload(text))
             digest = hashlib.sha256(text.encode()).hexdigest()
             if digest in probe.get("partial_logs", {}):
@@ -383,24 +411,27 @@ class AssessmentNetwork:
             self.save()
             return True
 
+    def validate_target_log(self, probe_id, text):
+        probe = self.evidence_probe(probe_id)
+        if self.verification_statuses()[probe["target"]["key"]] == "VERIFIED":
+            raise ValueError("This target was already verified. No existing evidence was changed.")
+        value = log_payload(text)
+        self.match_headers(value.get("headers"))
+        if value.get("url") != probe["target"]["url"]:
+            raise ValueError("The target log must match the exact verification URL.")
+        received = utc_instant(value["received_at"])
+        start = datetime.fromisoformat(probe["started"])
+        end = datetime.fromisoformat(probe["finished"])
+        if not start.timestamp() - 5 <= received.timestamp() <= end.timestamp() + 5:
+            raise ValueError("The target-log timestamp must match the recorded exchange (within 5 seconds).")
+        return probe
+
     def target_log(self, probe_id, text):
         """Only invoked from the operator UI, never by a model/tool endpoint."""
         with self.lock:
             self.require_live()
-            probe = self.data["probes"].get(probe_id)
-            if not probe:
-                raise ValueError("Select a recorded verification exchange first.")
-            value = log_payload(text)
-            self.match_headers(value.get("headers"))
-            if value.get("url") != probe["target"]["url"]:
-                raise ValueError("The target log must match the exact verification URL.")
-            received = utc_instant(value["received_at"])
-            start = datetime.fromisoformat(probe["started"])
-            if not probe.get("finished"):
-                raise ValueError("This verification exchange was interrupted without a completion timestamp. Send a new approved verification exchange.")
-            end = datetime.fromisoformat(probe["finished"])
-            if not start.timestamp() - 5 <= received.timestamp() <= end.timestamp() + 5:
-                raise ValueError("The target-log timestamp must match the recorded exchange (within 5 seconds).")
+            self._load_policy()
+            probe = self.validate_target_log(probe_id, text)
             evidence = self.session.folder / ("target-log-" + probe_id + ".json")
             private_write(evidence, text)
             self.verify(probe, "operator-supplied target log", hashlib.sha256(text.encode()).hexdigest())
@@ -441,7 +472,7 @@ class AssessmentNetwork:
                     raise PermissionError(
                         "PARTIALLY VERIFIED. A matching server log is saved, but receipt of both identity "
                         "headers is not verified. Nothing was sent. Do not retry. Pause live work until the "
-                        "operator confirms VERIFIED in /Modes > Target log."
+                        "operator confirms VERIFIED in /Modes > Verify target."
                     )
                 raise PermissionError(
                     "UNVERIFIED. Target identity is not verified. Nothing was sent. Do not retry. "
