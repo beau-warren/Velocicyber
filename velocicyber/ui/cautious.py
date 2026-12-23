@@ -23,7 +23,6 @@ from velocicyber.cautious.identity import (
 )
 from velocicyber.cautious.network import exception_list, partial_log_match, target
 from velocicyber.cautious.review import ASSISTED_CHECKS
-from velocicyber.ui.admin_email import AdminEmail
 from velocicyber.ui.widgets import Menu
 
 
@@ -320,7 +319,6 @@ class VerificationForm(ModalScreen):
     VerificationForm #verification-error { height: auto; color: #ff5555; }
     VerificationForm #verification-hint { height: auto; color: #ffda44; }
     VerificationForm #verification-buttons { height: 3; }
-    VerificationForm #verification-mail { height: 1; border: none; background: #262638; color: #00cfff; }
     VerificationForm Button { min-width: 8; margin-right: 1; background: #000000; color: #39ff14; }
     """
     BINDINGS = [Binding("escape", "dismiss(None)", "Cancel", priority=True)]
@@ -340,9 +338,6 @@ class VerificationForm(ModalScreen):
         with Vertical():
             yield Label("Target verification · " + self.policy.identity.reference, markup=False)
             with VerticalScroll(id="verification-fields"):
-                latest = self.policy.latest_probe()
-                if latest and latest.get("finished") and type((latest.get("result") or {}).get("status")) is int:
-                    yield Button("Admin email", id="verification-mail", compact=True)
                 if self.probe:
                     destination = self.probe["target"]
                     status = self.policy.verification_statuses()[destination["key"]]
@@ -386,18 +381,17 @@ class VerificationForm(ModalScreen):
     def request_notice(self):
         notice = "Approve one verification GET. Redirects will not be followed."
         previous = self.policy.latest_probe()
-        if not previous:
-            return notice + "\nAdmin email becomes available once a request receives a response."
-        key = previous["target"]["key"]
-        status = VERIFICATION_LABELS[self.policy.verification_statuses()[key]]
-        notice += f"\nLast target {status} · {previous['target']['url']}"
-        if self.policy.pending_probe():
-            notice += (f"\nApproving replaces the {previous['started'][:19]}Z exchange. "
-                       "Earlier requests and evidence remain in your records.")
-        elif not previous.get("result"):
-            notice += "\nThe last exchange was interrupted. Earlier requests remain read-only."
-        else:
-            notice += "\nNo evidence pending. Start a request only for a new verification."
+        if previous:
+            key = previous["target"]["key"]
+            status = VERIFICATION_LABELS[self.policy.verification_statuses()[key]]
+            notice += f"\nLast target {status} · {previous['target']['url']}"
+            if self.policy.pending_probe():
+                notice += (f"\nApproving replaces the {previous['started'][:19]}Z exchange. "
+                           "Earlier requests and evidence remain in your records.")
+            elif not previous.get("result"):
+                notice += "\nThe last exchange was interrupted. Earlier requests remain read-only."
+            else:
+                notice += "\nNo evidence pending. Start a request only for a new verification."
         return notice
 
     def on_resize(self, event):
@@ -469,10 +463,6 @@ class VerificationForm(ModalScreen):
         event.stop()
         if event.button.id == "verification-cancel":
             self.dismiss(None)
-            return
-        if event.button.id == "verification-mail":
-            self.app.push_screen(AdminEmail(self.policy, self.policy.latest_probe()),
-                                 lambda message: self.notify(message) if message else None)
             return
         fields = self.query_one("#verification-fields")
         preview = self.query_one("#verification-preview", VerticalScroll)
