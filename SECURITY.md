@@ -186,9 +186,9 @@ scope under the shared collection/upload permissions; ordinary tool output can
 also disclose assessment information to the coding model or enabled collection. Its journal cannot be disabled or cleared while active.
 The harness labels operator-supplied logs. A **PARTIALLY VERIFIED** record
 correlates a GET with a saved exchange. It cannot prove receipt of identity
-headers or authorize traffic. Remove secrets before importing logs. The original
-JSON stays in a private session file, and the journal references that file and
-its SHA-256 digest. A full verification depends on the reliability of the echo
+headers or authorize traffic. Enter only the fields from the server record.
+The harness saves the entered fields in a private session file and references
+its name and SHA-256 digest in the journal. Earlier exchanges are read-only. A full verification depends on the reliability of the echo
 or log. Approval alone cannot establish authorization or guarantee that a script is safe.
 
 A confirmed upload permits cleanup of its local collected records. Conversation history and other runtime diagnostics have separate retention. Sentinel predictions need independent review before use as supervised labels.

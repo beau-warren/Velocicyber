@@ -26,7 +26,6 @@ from velocicyber.cautious.identity import (
     utc_instant,
 )
 from velocicyber.cautious.review import recovery_notice
-from velocicyber.cautious.storage import load_identity
 from velocicyber.config import API_MODELS, PI_MODEL_NOTICE
 from velocicyber.datasets.pipeline import dataset_summary, delete_local_finetuning_data
 from velocicyber.datasets.upload import Uploader
@@ -819,8 +818,7 @@ class VelocicyberApp(App):
         if self.engine.session and self.engine.session.metadata.get("mode") == MODE:
             options.append(("approval", "Execution approval · " + ("Assisted" if self.engine.assisted else "Manual")))
         if active:
-            options += [("verify", "Verify target — identity receipt"),
-                        ("target-log", "Target log — status and evidence"),
+            options += [("verify", "Verify target — request and evidence"),
                         ("details", "Assessment identity, targets & named exceptions")]
         self.push_screen(Menu("Modes · " + (self.engine.mode_label if active else "Normal"), options, id="modes-menu"),
                          self.mode_selected)
@@ -847,25 +845,7 @@ class VelocicyberApp(App):
             else:
                 self.say("Normal mode is already active.")
         elif choice == "verify":
-            self.push_screen(Menu("Verify this target before assessment traffic. Prepare an authorized echo or target log first.",
-                                  [("echo", "Header echo — compare the response"),
-                                   ("target-log", "Target log — supply evidence after the verification GET")]),
-                             self.verification_kind)
-        elif choice == "target-log":
-            try:
-                policy = self.engine.assessment_network()
-                probes = list(policy.data["probes"].values())
-                if not probes:
-                    self.say("No verification exchanges yet. Choose Verify target first.")
-                    return
-                statuses = policy.verification_statuses()
-                self.push_screen(Menu("Select an exchange (UTC). Status applies to its origin and pinned IP.", [
-                    (probe, VERIFICATION_LABELS[statuses[probe["target"]["key"]]] + " · "
-                     + probe["started"][:19] + "Z · " + probe["target"]["url"] + " · " + probe["target"]["ip"])
-                    for probe in reversed(probes)
-                ]), self.target_log_selected)
-            except (OSError, ValueError, RuntimeError) as error:
-                self.say(str(error))
+            self.open_verification()
         elif choice == "details":
             try:
                 import json
@@ -1086,19 +1066,24 @@ class VelocicyberApp(App):
         elif choice == "normal":
             self.leave_mode_confirmed(True)
 
-    def verification_kind(self, kind):
-        if kind is not None and self.engine.assessment and not self.busy and not self.mode_busy:
-            self.push_screen(VerificationForm(load_identity(self.engine.session), kind=kind),
-                             self.verification_confirmed)
-
-    def target_log_selected(self, probe):
-        if probe is not None and self.engine.assessment and not self.busy and not self.mode_busy:
-            self.push_screen(VerificationForm(load_identity(self.engine.session), probe=probe),
-                             self.verification_confirmed)
+    def open_verification(self, *, new_request=False):
+        if not self.engine.assessment or self.busy or self.mode_busy:
+            return
+        try:
+            policy = self.engine.assessment_network()
+            probe = None if new_request else policy.pending_probe()
+            self.push_screen(VerificationForm(policy, probe=probe),
+                             lambda result: self.verification_confirmed(result, policy.session))
+        except (OSError, ValueError, RuntimeError) as error:
+            self.say(str(error))
 
     @work(group="assessment-verification", exit_on_error=False)
-    async def verification_confirmed(self, result):
-        if result is None or self.busy or self.mode_busy or not self.engine.assessment:
+    async def verification_confirmed(self, result, session):
+        if (result is None or self.busy or self.mode_busy or not self.engine.assessment
+                or self.engine.session is not session):
+            return
+        if result.get("new_request"):
+            self.call_later(self.open_verification, new_request=True)
             return
         self.mode_busy = True
         self.activity = "Verifying assessment identity"
@@ -1119,6 +1104,8 @@ class VelocicyberApp(App):
                 probe_id, message = reply["probe_id"], reply["message"]
             key = policy.data["probes"][probe_id]["target"]["key"]
             self.say(VERIFICATION_LABELS[policy.verification_statuses()[key]] + " · " + message)
+            if result.get("kind") == "target-log" and policy.pending_probe() and self.engine.session is session:
+                self.call_later(self.open_verification)
         except Exception as error:
             self.say("Verification did not authorize assessment traffic: " + str(error))
         finally:

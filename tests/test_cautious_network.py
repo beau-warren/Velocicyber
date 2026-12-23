@@ -259,16 +259,18 @@ def test_partial_log_requires_a_matching_finished_probe(policy, echo):
     assert policy.verification_statuses()[probe["target"]["key"]] == "UNVERIFIED"
     assert policy.record_partial_log(pid, json.dumps({
         "method": "GET", "path": "/", "status": 200, "completed_at": value["logged_at"]}))
-    probe["result"] = None
+    policy.data["probes"][pid]["result"] = None
+    policy.save()
     with pytest.raises(ValueError, match="completed exchange"):
         policy.record_partial_log(pid, json.dumps(value))
     assert len(requests) == 1 and not policy.data["targets"]
 
 
 async def test_operator_reviews_partial_log_before_saving(settings, identity, cautious_ready, echo):
-    from textual.widgets import Button, TextArea
+    from textual.widgets import Button, Input, Select, Static, TextArea
 
     from velocicyber.ui.app import VelocicyberApp
+    from velocicyber.ui.cautious import VerificationForm
 
     url, requests, _ = echo
     app = VelocicyberApp(settings, demo=True)
@@ -278,28 +280,189 @@ async def test_operator_reviews_partial_log_before_saving(settings, identity, ca
     pid = policy.probe(url, "127.0.0.1", "target-log")["probe_id"]
     probe = policy.data["probes"][pid]
     async with app.run_test(size=(110, 40)) as pilot:
-        app.mode_selected("target-log")
+        app.mode_selected("verify")
         await pilot.pause()
-        assert "UNVERIFIED" in app.screen.options[0][1]
-        await pilot.press("enter")
+        form = app.screen
+        assert isinstance(form, VerificationForm) and form.probe["id"] == pid
+        assert not list(form.query(TextArea))
+        assert all(field.value == "" for field in form.query(Input))
+        form.query_one("#verification-kind", Select).value = "logged_at"
         await pilot.pause()
-        body = app.screen.query_one("#verification-body", TextArea)
-        body.load_text(json.dumps(partial_record(probe)))
+        assert not form.query_one("#full-fields").display
+        for key, value in {"datetime": partial_record(probe)["logged_at"], "path": "/",
+                           "method": "GET", "status": "200"}.items():
+            form.query_one("#verification-" + key, Input).value = value
         await pilot.click("#verification-confirm")
         await pilot.pause(0.4)
-        assert body.read_only and str(app.screen.query_one("#verification-confirm", Button).label) == "Save partial log"
+        assert not form.query_one("#verification-fields").display
+        assert "Traffic stays blocked" in str(form.query_one("#verification-summary", Static).render())
+        assert str(form.query_one("#verification-confirm", Button).label) == "Save partial log"
         assert not list(session.folder.glob("partial-target-log-*.json"))
         await pilot.click("#verification-confirm")
         await app.workers.wait_for_complete()
         await pilot.pause()
-        app.mode_selected("target-log")
+        app.mode_selected("verify")
         await pilot.pause()
-        assert "PARTIALLY VERIFIED" in app.screen.options[0][1]
+        assert isinstance(app.screen, VerificationForm)
+        assert "PARTIALLY VERIFIED" in app.screen.policy.verification_statuses().values()
         await pilot.press("escape")
         app.mode_selected("details")
         await pilot.pause()
         assert "PARTIALLY VERIFIED" in app.screen.details
+        assert identity.reference in app.screen.details and "Verified target/address pairs" in app.screen.details
+        assert "Named exceptions" in app.screen.details
         assert len(requests) == 1 and not app.engine.assessment_network().data["targets"]
+    app.engine.close()
+
+
+def test_only_latest_exchange_accepts_evidence_even_from_a_stale_form(policy, echo):
+    url, requests, _ = echo
+    first = policy.probe(url, "127.0.0.1", "target-log")["probe_id"]
+    original = json.dumps(partial_record(policy.data["probes"][first]))
+    policy.record_partial_log(first, original)
+    stale = AssessmentNetwork(policy.session, policy.identity)
+    for _ in range(4):
+        latest = policy.probe(url, "127.0.0.1", "target-log")["probe_id"]
+    for save in (stale.record_partial_log, stale.target_log):
+        with pytest.raises(ValueError, match="no longer current"):
+            save(first, original)
+    restored = AssessmentNetwork(policy.session, policy.identity)
+    assert len(restored.data["probes"]) == 5 and len(requests) == 5
+    assert restored.latest_probe()["id"] == latest
+    assert restored.data["probes"][first]["partial_logs"] and not restored.data["targets"]
+    restored.latest_probe()["finished"] = None
+    restored.save()
+    with pytest.raises(ValueError, match="completed exchange"):
+        policy.target_log(latest, original)
+    with pytest.raises(ValueError, match="no longer current"):
+        policy.record_partial_log(first, original)
+
+
+async def test_latest_exchange_opens_directly_and_fields_require_server_evidence(settings, identity, cautious_ready, echo):
+    from textual.widgets import Input, Static
+
+    from velocicyber.ui.app import VelocicyberApp
+    from velocicyber.ui.cautious import VerificationForm
+
+    url, requests, _ = echo
+    app = VelocicyberApp(settings, demo=True)
+    cautious_ready(app.engine)
+    session = app.engine.activate_cautious(identity, [])
+    policy = app.engine.assessment_network()
+    for _ in range(5):
+        last = policy.probe(url, "127.0.0.1", "target-log")["probe_id"]
+    app.engine.close()
+    app.engine.resume_session(session.metadata["id"])
+    async with app.run_test(size=(80, 24)) as pilot:
+        app.mode_selected("verify")
+        await pilot.pause()
+        form = app.screen
+        assert isinstance(form, VerificationForm) and form.probe["id"] == last
+        fields = {name: form.query_one("#verification-" + name, Input)
+                  for name in ("url", "datetime", "user-agent", "assessment")}
+        assert all(not field.value for field in fields.values())
+        fields["url"].value = url
+        fields["datetime"].value = form.probe["started"][:19] + "Z"
+        fields["user-agent"].value = requests[-1]["headers"]["User-Agent"]
+        fields["assessment"].value = "incorrect"
+        await pilot.click("#verification-confirm")
+        await pilot.pause(0.4)
+        assert "identity" in str(form.query_one("#verification-error", Static).render())
+        assert form.reviewed is None
+        fields["assessment"].value = requests[-1]["headers"][HEADER]
+        await pilot.click("#verification-confirm")
+        await pilot.pause(0.4)
+        assert form.reviewed is not None and form.query_one("#verification-preview").display
+        await pilot.click("#verification-edit")
+        await pilot.pause(0.4)
+        assert form.reviewed is None and fields["url"].value == url
+        assert not app.engine.assessment_network().data["targets"]
+        await pilot.click("#verification-confirm")
+        await pilot.pause(0.4)
+        await pilot.click("#verification-confirm")
+        await pilot.pause()
+        await app.workers.wait_for_complete()
+        assert len(app.engine.assessment_network().data["targets"]) == 1
+        app.mode_selected("verify")
+        await pilot.pause()
+        assert isinstance(app.screen, VerificationForm) and app.screen.probe is None
+        assert "VERIFIED" in app.screen.request_notice()
+        assert len(requests) == 5
+    app.engine.close()
+
+
+async def test_verify_request_preview_no_json_and_cancel_keeps_latest(settings, identity, cautious_ready, echo):
+    from textual.widgets import Input, Static, TextArea
+
+    from velocicyber.ui.app import VelocicyberApp
+
+    url, requests, _ = echo
+    app = VelocicyberApp(settings, demo=True)
+    cautious_ready(app.engine)
+    app.engine.activate_cautious(identity, [])
+    policy = app.engine.assessment_network()
+    first = policy.probe(url, "127.0.0.1", "target-log")["probe_id"]
+    async with app.run_test(size=(80, 24)) as pilot:
+        app.open_modes()
+        await pilot.pause()
+        choices = dict(app.screen.options)
+        assert "verify" in choices and "target-log" not in choices
+        assert choices["details"] == "Assessment identity, targets & named exceptions"
+        await pilot.press(*"verify", "enter")
+        await pilot.pause()
+        assert app.screen.probe["id"] == first
+        await pilot.click("#verification-edit")
+        await pilot.pause()
+        await app.workers.wait_for_complete()
+        await pilot.pause()
+        form = app.screen
+        assert form.probe is None
+        assert not list(form.query(TextArea))
+        form.query_one("#verification-url", Input).value = url
+        form.query_one("#verification-ip", Input).value = "127.0.0.1"
+        await pilot.click("#verification-confirm")
+        await pilot.pause()
+        preview = form.query_one("#verification-summary", Static).render().plain
+        assert "replaces" in preview and url in preview and "{" not in preview
+        await pilot.click("#verification-cancel")
+        await pilot.pause()
+        assert app.engine.assessment_network().latest_probe()["id"] == first and len(requests) == 1
+    app.engine.close()
+
+
+async def test_single_menu_flow_moves_to_fields_only_after_approved_get(settings, identity, cautious_ready, echo):
+    from textual.widgets import Input, Select
+
+    from velocicyber.ui.app import VelocicyberApp
+    from velocicyber.ui.cautious import VerificationForm
+
+    url, requests, _ = echo
+    app = VelocicyberApp(settings, demo=True)
+    cautious_ready(app.engine)
+    app.engine.activate_cautious(identity, [])
+    async with app.run_test(size=(80, 24)) as pilot:
+        app.mode_selected("verify")
+        await pilot.pause()
+        form = app.screen
+        assert isinstance(form, VerificationForm) and form.probe is None
+        assert form.query_one("#verification-method", Select).value == "target-log"
+        form.query_one("#verification-url", Input).value = url
+        form.query_one("#verification-ip", Input).value = "127.0.0.1"
+        await pilot.click("#verification-confirm")
+        await pilot.pause(0.4)
+        assert not requests
+        await pilot.click("#verification-confirm")
+        await pilot.pause()
+        await app.workers.wait_for_complete()
+        await pilot.pause()
+        assert isinstance(app.screen, VerificationForm) and app.screen.probe
+        assert all(not field.value for field in app.screen.query(Input))
+        assert len(requests) == 1
+        await pilot.press("escape")
+        await pilot.pause()
+        app.mode_selected("verify")
+        await pilot.pause()
+        assert app.screen.probe and len(requests) == 1
     app.engine.close()
 
 

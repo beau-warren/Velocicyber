@@ -7,12 +7,13 @@ from textual import on
 from textual.binding import Binding
 from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.screen import ModalScreen
-from textual.widgets import Button, Input, Label, Static, TextArea
+from textual.widgets import Button, Input, Label, Select, Static, TextArea
 
 from velocicyber.cautious.github_source import SourceImport
 from velocicyber.cautious.identity import (
     EMERGENCY_MODE,
     FIELDS,
+    HEADER,
     LABEL,
     MODE,
     AssessmentIdentity,
@@ -20,7 +21,7 @@ from velocicyber.cautious.identity import (
     emergency_defaults,
     mode_label,
 )
-from velocicyber.cautious.network import exception_list, log_payload, partial_log_match, target
+from velocicyber.cautious.network import exception_list, partial_log_match, target
 from velocicyber.cautious.review import ASSISTED_CHECKS
 from velocicyber.ui.widgets import Menu
 
@@ -294,50 +295,168 @@ VERIFICATION_LABELS = {
 
 
 class VerificationForm(ModalScreen):
+    """Review a verification GET or enter a single server's evidence."""
+
     DEFAULT_CSS = """
     VerificationForm { align: center middle; background: #000000 80%; }
-    VerificationForm > Vertical { width: 96%; max-width: 115; height: 90%;
+    VerificationForm > Vertical { width: 96%; max-width: 115; height: 96%; max-height: 36;
         background: #000000; border: solid #00cfff; padding: 0 1; }
     VerificationForm Label { height: auto; color: #39ff14; }
-    VerificationForm Input { height: 3; border: tall #ff39c8; background: #000000; }
-    VerificationForm TextArea { height: 1fr; min-height: 4; background: #000000; color: #e3ffe7; }
+    VerificationForm #verification-fields { height: 1fr; }
+    VerificationForm .field { height: 2; }
+    VerificationForm .field Label { width: 26; }
+    VerificationForm .field Input, VerificationForm .field Select { width: 1fr; }
+    VerificationForm #verification-fields > Label { width: 100%; }
+    VerificationForm Input { height: 1; border: none; border-left: thick #ff39c8; padding: 0 1;
+        background: #171717; color: #ffffff; }
+    VerificationForm Input:focus { border: none; border-left: thick #39ff14; }
+    VerificationForm.stacked .field { layout: vertical; height: 3; }
+    VerificationForm.stacked .field Label, VerificationForm.stacked .field Input,
+    VerificationForm.stacked .field Select { width: 100%; }
+    VerificationForm .field-group { height: auto; }
+    VerificationForm #partial-fields, VerificationForm #verification-preview { display: none; }
+    VerificationForm #verification-preview { height: 1fr; }
     VerificationForm #verification-error { height: auto; color: #ff5555; }
-    VerificationForm #log-review { height: auto; color: #ffda44; }
-    VerificationForm Horizontal { height: 3; }
-    VerificationForm Button { min-width: 12; margin-right: 1; background: #000000; color: #39ff14; }
+    VerificationForm #verification-hint { height: auto; color: #ffda44; }
+    VerificationForm #verification-buttons { height: 3; }
+    VerificationForm Button { min-width: 8; margin-right: 1; background: #000000; color: #39ff14; }
     """
     BINDINGS = [Binding("escape", "dismiss(None)", "Cancel", priority=True)]
 
-    def __init__(self, identity, *, kind="echo", probe=None):
-        super().__init__(id="verification-form")
-        self.identity, self.kind, self.probe = identity, kind, probe
+    def __init__(self, policy, *, probe=None):
+        super().__init__(id="verification-evidence-form" if probe else "verification-form")
+        self.policy, self.probe = policy, probe
         self.reviewed = None
+        self.review_label = "Review evidence" if probe else "Review request"
+
+    @staticmethod
+    def field(name, label, placeholder=""):
+        return Horizontal(Label(label, markup=False), Input(id="verification-" + name, placeholder=placeholder),
+                          classes="field")
 
     def compose(self):
         with Vertical():
-            yield Label("Target identity verification · " + self.identity.reference, markup=False)
-            if self.probe:
-                yield Label("Paste real server log JSON. Full verification needs url, received_at and both headers.\n"
-                            "Missing headers? Include method, path, status and logged_at, completed_at or received_at "
-                            "in UTC (Z). Partial evidence cannot unlock traffic. Remove secrets before saving.", markup=False)
-                yield Label("Probe: " + self.probe["id"] + " · " + self.probe["target"]["url"], markup=False)
-                yield TextArea("", id="verification-body", soft_wrap=True, tab_behavior="focus")
-                yield Static("", id="log-review", markup=False)
-            else:
-                yield Label("Use an authorized endpoint with a working header echo or accessible target log.\n"
-                            "This approves one verification-only GET. Ordinary assessment traffic remains blocked.", markup=False)
-                yield Label("Verification URL", markup=False)
-                yield Input(id="verification-url")
-                yield Label("Pinned target IP (no automatic DNS)", markup=False)
-                yield Input(id="verification-ip")
-                yield TextArea("", id="verification-body", read_only=True, soft_wrap=True)
+            yield Label("Target verification · " + self.policy.identity.reference, markup=False)
+            with VerticalScroll(id="verification-fields"):
+                if self.probe:
+                    destination = self.probe["target"]
+                    status = self.policy.verification_statuses()[destination["key"]]
+                    yield Label(f"Target {VERIFICATION_LABELS[status]} · {self.probe['started'][:19]}Z\n"
+                                f"GET {destination['url']} · {destination['ip']}", markup=False)
+                    yield Static("Use the server log for this request. Never copy sender values.",
+                                 id="verification-hint", markup=False)
+                    with Horizontal(classes="field"):
+                        yield Label("Evidence")
+                        yield Select([
+                            ("Full · Received", "full"),
+                            ("Partial · Logged", "logged_at"),
+                            ("Partial · Completed", "completed_at"),
+                            ("Partial · Received", "received_at"),
+                        ], allow_blank=False, value="full", compact=True, id="verification-kind")
+                    yield self.field("url", "URL", "Exact URL from the server")
+                    yield self.field("datetime", "Datetime (UTC)", "YYYY-MM-DDTHH:MM:SSZ")
+                    with Vertical(id="full-fields", classes="field-group"):
+                        yield self.field("user-agent", "User-Agent")
+                        yield self.field("assessment", HEADER)
+                    with Vertical(id="partial-fields", classes="field-group"):
+                        yield self.field("method", "Method")
+                        yield self.field("path", "Request path")
+                        yield self.field("status", "HTTP status")
+                else:
+                    yield Static(self.request_notice(), id="verification-hint", markup=False)
+                    with Horizontal(classes="field"):
+                        yield Label("Verification method")
+                        yield Select([("Server log", "target-log"), ("Header echo", "echo")],
+                                     allow_blank=False, value="target-log", compact=True, id="verification-method")
+                    yield self.field("url", "Verification URL")
+                    yield self.field("ip", "Pinned IP", "Numeric address")
+            with VerticalScroll(id="verification-preview"):
+                yield Static("", id="verification-summary", markup=False)
             yield Static("", id="verification-error", markup=False)
-            with Horizontal():
-                yield Button("Review evidence" if self.probe else "Review request", id="verification-confirm")
+            with Horizontal(id="verification-buttons"):
+                yield Button(self.review_label, id="verification-confirm")
+                yield Button("New request" if self.probe else "Edit", id="verification-edit", disabled=not self.probe)
                 yield Button("Cancel", id="verification-cancel")
 
+    def request_notice(self):
+        notice = "Approve one verification GET. Redirects will not be followed."
+        previous = self.policy.latest_probe()
+        if previous:
+            key = previous["target"]["key"]
+            status = VERIFICATION_LABELS[self.policy.verification_statuses()[key]]
+            notice += f"\nLast target {status} · {previous['target']['url']}"
+            if self.policy.pending_probe():
+                notice += (f"\nApproving replaces the {previous['started'][:19]}Z exchange. "
+                           "Earlier requests and evidence remain in your records.")
+            elif not previous.get("result"):
+                notice += "\nThe last exchange was interrupted. Earlier requests remain read-only."
+            else:
+                notice += "\nNo evidence pending. Start a request only for a new verification."
+        return notice
+
+    def on_resize(self, event):
+        self.set_class(event.size.width < 62, "stacked")
+
     def on_mount(self):
-        self.query_one("#verification-body" if self.probe else "#verification-url").focus()
+        self.query_one("#verification-url", Input).focus()
+
+    @on(Select.Changed, "#verification-kind")
+    def change_kind(self, event):
+        partial = event.value != "full"
+        self.query_one("#full-fields").display = not partial
+        self.query_one("#partial-fields").display = partial
+        self.query_one("#verification-url", Input).placeholder = (
+            "Optional if absent from log" if partial else "Exact URL from the server")
+        self.query_one("#verification-hint", Static).update(
+            "Use the server's actual time type. Partial evidence is for the journal only. Traffic stays blocked."
+            if partial else "Use the server log for this request. Never copy sender values.")
+        self.query_one("#verification-error", Static).update("")
+
+    def entered(self, name, label, *, optional=False):
+        field = self.query_one("#verification-" + name, Input)
+        if not field.value.strip() and not optional:
+            field.focus()
+            raise ValueError(f"Enter {label} from the server log.")
+        return field.value
+
+    def review_evidence(self):
+        kind = self.query_one("#verification-kind", Select).value
+        partial = kind != "full"
+        url = self.entered("url", "the URL", optional=partial).strip()
+        stamp = self.entered("datetime", "the UTC datetime").strip()
+        if partial:
+            method = self.entered("method", "the method").strip()
+            path = self.entered("path", "the path").strip()
+            status = self.entered("status", "the HTTP status").strip()
+            if not status.isascii() or not status.isdecimal() or len(status) != 3:
+                raise ValueError("Enter a three-digit HTTP status.")
+            value = {"method": method, "path": path, "status": int(status), kind: stamp}
+            if url:
+                value["url"] = url
+            partial_log_match(self.probe, value)
+            preview = ("Partial log · Journal evidence only. Traffic stays blocked.\n\n"
+                       f"URL   {url or 'Not recorded'}\n{kind.replace('_', ' ').capitalize()}   {stamp}\n"
+                       f"Method   {method}\nPath   {path}\nHTTP status   {status}")
+        else:
+            headers = {"User-Agent": self.entered("user-agent", "User-Agent"),
+                       HEADER: self.entered("assessment", HEADER)}
+            value = {"url": url, "received_at": stamp, "headers": headers}
+            self.policy.validate_target_log(self.probe["id"], json.dumps(value))
+            preview = (f"Confirm only if these values came from the server.\n\nURL   {url}\n"
+                       f"Received   {stamp}\nUser-Agent   {headers['User-Agent']}\n{HEADER}   {headers[HEADER]}")
+        return {"probe_id": self.probe["id"], "text": json.dumps(value), "partial": partial}, preview
+
+    def review_request(self):
+        url = self.query_one("#verification-url", Input).value
+        ip = self.query_one("#verification-ip", Input).value
+        if not ip.strip():
+            raise ValueError("Enter the pinned numeric IP.")
+        destination = target(url, ip)
+        kind = self.query_one("#verification-method", Select).value
+        preview = (self.request_notice() + f"\n\nGET   {destination['url']}\nPinned IP   {destination['ip']}\n"
+                   + ("Verification   Header echo" if kind == "echo" else "Verification   Server log")
+                   + f"\nThe harness applies the saved User-Agent and {HEADER}.")
+        return {"url": destination["url"], "ip": destination["ip"], "kind": kind}, preview
 
     @on(Button.Pressed)
     def pressed(self, event):
@@ -345,41 +464,37 @@ class VerificationForm(ModalScreen):
         if event.button.id == "verification-cancel":
             self.dismiss(None)
             return
+        fields = self.query_one("#verification-fields")
+        preview = self.query_one("#verification-preview", VerticalScroll)
+        confirm = self.query_one("#verification-confirm", Button)
+        edit = self.query_one("#verification-edit", Button)
+        error = self.query_one("#verification-error", Static)
+        if event.button.id == "verification-edit":
+            if self.reviewed is None and self.probe:
+                self.dismiss({"new_request": True})
+                return
+            self.reviewed = None
+            fields.display, preview.display = True, False
+            confirm.label = self.review_label
+            edit.label = "New request" if self.probe else "Edit"
+            edit.disabled = not self.probe
+            self.query_one("#verification-url", Input).focus()
+            return
         if self.reviewed is not None:
             self.dismiss(self.reviewed)
             return
         try:
-            if self.probe:
-                body = self.query_one("#verification-body", TextArea)
-                value = log_payload(body.text)
-                partial = value.get("headers") in (None, {})
-                if partial:
-                    partial_log_match(self.probe, value)
-                    self.query_one("#log-review", Static).update(
-                        "🟡 PARTIALLY VERIFIED · Save a private copy and a journal reference only. "
-                        "This does not establish identity or grant network access.")
-                elif not value.get("url") or not isinstance(value.get("received_at"), str):
-                    raise ValueError("Full verification needs url, received_at and both received identity headers.")
-                self.reviewed = {"probe_id": self.probe["id"], "text": body.text, "partial": partial}
-                body.read_only = True
-            else:
-                url = self.query_one("#verification-url", Input).value
-                ip = self.query_one("#verification-ip", Input).value
-                destination = target(url, ip)
-                self.identity.check_window()
-                self.reviewed = {"url": destination["url"], "ip": destination["ip"], "kind": self.kind}
-                self.query_one("#verification-url", Input).disabled = True
-                self.query_one("#verification-ip", Input).disabled = True
-                self.query_one("#verification-body", TextArea).load_text(json.dumps({
-                    "summary": "Send one GET to verify the exact assessment identity at this endpoint.",
-                    "request": {"method": "GET", "url": destination["url"], "connect_ip": destination["ip"],
-                                "headers": self.identity.headers(), "follow_redirects": False},
-                    "evidence_method": self.kind,
-                }, indent=2))
-            self.query_one("#verification-error", Static).update("")
-            self.query_one("#verification-confirm", Button).label = (
-                "Save partial log" if self.reviewed.get("partial") else
-                "Confirm target log" if self.probe else "Approve verification GET")
-            self.query_one("#verification-cancel", Button).focus()
-        except (ValueError, TypeError) as error:
-            self.query_one("#verification-error", Static).update(str(error))
+            self.policy.identity.check_window()
+            result, summary = self.review_evidence() if self.probe else self.review_request()
+        except (ValueError, TypeError) as exc:
+            error.update(str(exc))
+            return
+        error.update("")
+        self.reviewed = result
+        self.query_one("#verification-summary", Static).update(visible(summary))
+        fields.display, preview.display = False, True
+        preview.scroll_home(animate=False)
+        edit.label, edit.disabled = "Edit", False
+        confirm.label = ("Save partial log" if result.get("partial") else
+                         "Confirm evidence" if self.probe else "Approve verification GET")
+        self.query_one("#verification-cancel", Button).focus()

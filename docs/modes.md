@@ -287,21 +287,25 @@ access is intended. Assessment HTTP(S) uses the controlled
 Model-provider, GPU-management and dataset services retain their separate harness
 connections and do not receive your assessment identity headers.
 
-First prepare an authorized header-echo endpoint or accessible target log. Choose
-**`/Modes → Verify target`**, enter its URL and pinned numeric IP, and review the
-exact verification-only GET before approving it. This bootstrap exchange carries
-the stored identity; it does not authorize ordinary assessment requests.
+Open **`/Modes → Verify target`** for both the request and its evidence.
+Only one request at a time can receive evidence. If one is pending, the form
+opens it directly without sending traffic. **New request** lets you review
+a replacement. Approving a new GET makes the previous exchange read-only.
+Canceling before approval keeps the existing exchange active.
 
-- **Header echo:** a successful JSON response must contain a `headers` object
-  echoing both exact identity values. Missing/mismatched values leave the target blocked.
-- **Target log:** after the verification exchange, choose **Target log** and select
-  that recorded exchange. Supply actual target-log evidence as JSON with `url`,
-  `received_at` (UTC ending in `Z`) and `headers`. The URL, timestamp and both identity
-  values must match. Confirm only evidence obtained from the target; model-generated
-  text is not evidence. The record labels this as operator-supplied verification.
+1. Select **Server log** or **Header echo**, enter the authorized verification
+   URL and pinned IP, then review the single verification GET. It carries the
+   saved identity and requires explicit approval.
+2. With **Server log**, enter the exact **URL**, **Datetime (UTC)** of receipt,
+   **User-Agent** and **X-Velocicyber-Assessment** observed by the server.
+   Use `YYYY-MM-DDTHH:MM:SSZ`. Review the fields, edit if needed, then choose
+   **Confirm evidence**. Only use actual server observations.
+3. With **Header echo**, the harness checks the endpoint response directly.
+   A successful JSON response must contain a `headers` object echoing both
+   exact identity values. There is no JSON to paste into the form.
 
-Under **`/Modes → Target log`**, each exchange shows the status of its HTTP(S) origin
-and pinned IP for this assessment. The newest exchange appears first.
+**`/Modes → Assessment identity, targets & named exceptions`** shows the saved
+identity and overall status for each HTTP(S) origin and pinned IP.
 
 - 🔴 **UNVERIFIED** means no matching evidence is on file.
 - 🟡 **PARTIALLY VERIFIED** means a server record matches a verification GET,
@@ -311,16 +315,15 @@ and pinned IP for this assessment. The newest exchange appears first.
 - 🟢 **VERIFIED** means a full echo or log matched both identity headers.
   The assessment window and mode rules still apply.
 
-If the server logs no headers, select the completed exchange. Paste the server
-record with `method` (`GET`), matching `path` and numeric `status`. Use the actual
-`logged_at`, `completed_at` or `received_at` in UTC ending in `Z`. Fractional seconds
-are accepted. The time must fall within the exchange, allowing five seconds on
-either side. Omit `headers` or use `null`. Include `url` only if known. Remove secrets
-before choosing **Review evidence → Save partial log**.
+If the server logs no headers, choose **Partial · Logged**, **Partial · Completed**
+or **Partial · Received** to match its timestamp. Enter the UTC datetime, method,
+path and HTTP status. Include the URL only if known. Partial timestamps can include
+fractional seconds. The timestamp must be within the exchange, allowing five seconds
+on either side. Choose **Review evidence → Save partial log**.
 
-Saving a partial record sends no request. The private session folder retains
-the original JSON. The journal records its filename, digest and matching fields.
-You can supply full evidence later. Both kinds of records survive `/resume`.
+Saving a partial record sends no request. The session retains the entered fields
+privately. The journal references the file and its digest. You can add full evidence
+while that exchange is current. The current exchange and history survive `/resume`.
 Other origins or addresses require their own verification.
 TLS certificate checks remain enabled. Redirects are returned without following
 them. Hostnames need a pinned IP; there is no implicit DNS resolution.

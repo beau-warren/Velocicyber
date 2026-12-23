@@ -81,9 +81,10 @@ Copy the Markdown and relevant original evidence when preparing a report.
 In **Cautious & Professional Mode** and **Emergency Response Mode**, the journal also includes the full approved
 scope snapshot and its SHA-256 checksum. Recording this section uses no extra
 model tokens and does not add it to journal-summary requests or dataset uploads.
-Use [`/Modes → Target log`](modes.md#verify-before-assessment-traffic) to save a
-partial server record when identity headers are missing. The journal references
-the private JSON file. Partial records grant no network access.
+Use [`/Modes → Verify target`](modes.md#verify-before-assessment-traffic) to enter
+server evidence for the latest request. Choose a **Partial** record when the
+server logged no identity headers. The journal references the private record.
+Partial records grant no network access.
 
 Entries include UTC timestamps, model/workspace/scope-version context, proposed
 tools, observed command/file results, interruptions, compaction and sentinel
