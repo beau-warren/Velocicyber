@@ -90,6 +90,60 @@ def target(url, connect_ip):
             "host_header": display + (":" + str(port) if port != (443 if parsed.scheme == "https" else 80) else "")}
 
 
+def log_payload(text):
+    if len(text.encode()) > MAX_BODY:
+        raise ValueError("Target-log evidence is too large.")
+
+    def unique(pairs):
+        obj = dict(pairs)
+        if len(obj) != len(pairs):
+            raise ValueError("Duplicate JSON fields in target log.")
+        return obj
+
+    try:
+        value = json.loads(text, object_pairs_hook=unique)
+    except RecursionError:
+        raise ValueError("Target-log JSON is nested too deeply.") from None
+    if not isinstance(value, dict):
+        raise ValueError("Paste a JSON object from the target log.")
+    return value
+
+
+def partial_log_match(probe, value):
+    """Correlate a server log with one completed GET. Never certify identity."""
+    if value.get("headers") not in (None, {}):
+        raise ValueError("Partial records must omit headers or set them to null.")
+    destination = probe["target"]
+    result = probe.get("result") or {}
+    if not probe.get("finished") or type(result.get("status")) is not int:
+        raise ValueError("Choose a completed exchange with a recorded HTTP response.")
+    if value.get("method") != "GET" or value.get("path") != destination["path"]:
+        raise ValueError("The logged GET and path must match the selected exchange.")
+    if type(value.get("status")) is not int or value["status"] != result["status"]:
+        raise ValueError("The logged HTTP status must match the recorded response.")
+    # A server may log only the path. Check any supplied URL, including the
+    # equivalence of an omitted root path and '/', without inferring a host.
+    if value.get("url") is not None:
+        supplied = target(value["url"], destination["ip"])
+        if supplied["key"] != destination["key"] or supplied["path"] != destination["path"]:
+            raise ValueError("The supplied URL conflicts with the selected exchange.")
+    start = datetime.fromisoformat(probe["started"]).timestamp()
+    end = datetime.fromisoformat(probe["finished"]).timestamp()
+    times = {}
+    for key in ("logged_at", "completed_at", "received_at"):
+        stamp = value.get(key)
+        if stamp is None:
+            continue
+        if not isinstance(stamp, str) or not re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,6})?Z", stamp):
+            raise ValueError(f"{key} must be a UTC timestamp including seconds and ending in Z.")
+        if not start - 5 <= datetime.fromisoformat(stamp).timestamp() <= end + 5:
+            raise ValueError(f"{key} falls outside the recorded exchange (5 second tolerance).")
+        times[key] = stamp
+    if not times:
+        raise ValueError("Include logged_at, completed_at or received_at from the server log.")
+    return {"method": "GET", "status": result["status"], **times}
+
+
 def connect(ip, port, timeout=20):
     # No implicit DNS: domain URLs require an explicitly pinned numeric address.
     address = ipaddress.ip_address(ip)
@@ -295,17 +349,49 @@ class AssessmentNetwork:
         self.data["targets"][probe["target"]["key"]] = record
         self.save()
 
+    def verification_statuses(self):
+        """Display only. HTTP authorization consults fully verified targets alone."""
+        statuses = {}
+        for probe in self.data["probes"].values():
+            key = probe["target"]["key"]
+            statuses.setdefault(key, "UNVERIFIED")
+            if probe.get("partial_logs"):
+                statuses[key] = "PARTIALLY VERIFIED"
+        expected = hashlib.sha256(json.dumps(self.identity.headers(), sort_keys=True).encode()).hexdigest()
+        for key, record in self.data["targets"].items():
+            if record.get("identity_sha256") == expected:
+                statuses[key] = "VERIFIED"
+        return statuses
+
+    def record_partial_log(self, probe_id, text):
+        """Archive supporting evidence separately from identity verification."""
+        with self.lock:
+            self.require_live()
+            probe = self.data["probes"].get(probe_id)
+            if not probe:
+                raise ValueError("Select a recorded verification exchange first.")
+            match = partial_log_match(probe, log_payload(text))
+            digest = hashlib.sha256(text.encode()).hexdigest()
+            if digest in probe.get("partial_logs", {}):
+                return False
+            filename = f"partial-target-log-{digest}.json"
+            private_write(self.session.folder / filename, text)
+            record = {"file": filename, "evidence_sha256": digest, "saved_at": now(), **match}
+            self.audit("PARTIALLY VERIFIED — supporting log only, no identity proof",
+                       {"probe_id": probe_id, "actor": "operator", **record})
+            probe.setdefault("partial_logs", {})[digest] = record
+            self.save()
+            return True
+
     def target_log(self, probe_id, text):
         """Only invoked from the operator UI, never by a model/tool endpoint."""
         with self.lock:
             self.require_live()
-            if len(text.encode()) > MAX_BODY:
-                raise ValueError("Target-log evidence is too large.")
             probe = self.data["probes"].get(probe_id)
             if not probe:
                 raise ValueError("Select a recorded verification exchange first.")
-            value = json.loads(text)
-            self.match_headers(value["headers"])
+            value = log_payload(text)
+            self.match_headers(value.get("headers"))
             if value.get("url") != probe["target"]["url"]:
                 raise ValueError("The target log must match the exact verification URL.")
             received = utc_instant(value["received_at"])

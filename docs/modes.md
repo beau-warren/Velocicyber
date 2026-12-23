@@ -300,8 +300,26 @@ the stored identity; it does not authorize ordinary assessment requests.
   values must match. Confirm only evidence obtained from the target; model-generated
   text is not evidence. The record labels this as operator-supplied verification.
 
-Verification is recorded for the exact HTTP(S) origin and pinned IP, for this
-assessment identity. Other origins/addresses require their own verification.
+Under **`/Modes → Target log`**, each exchange shows the status of its HTTP(S) origin
+and pinned IP for this assessment. The newest exchange appears first.
+
+- 🔴 **UNVERIFIED** means no matching evidence is on file.
+- 🟡 **PARTIALLY VERIFIED** means a server record matches a verification GET,
+  but receipt of the identity headers is unconfirmed. Assessment traffic stays blocked.
+- 🟢 **VERIFIED** means a full echo or log matched both identity headers.
+  The assessment window and mode rules still apply.
+
+If the server logs no headers, select the completed exchange. Paste the server
+record with `method` (`GET`), matching `path` and numeric `status`. Use the actual
+`logged_at`, `completed_at` or `received_at` in UTC ending in `Z`. Fractional seconds
+are accepted. The time must fall within the exchange, allowing five seconds on
+either side. Omit `headers` or use `null`. Include `url` only if known. Remove secrets
+before choosing **Review evidence → Save partial log**.
+
+Saving a partial record sends no request. The private session folder retains
+the original JSON. The journal records its filename, digest and matching fields.
+You can supply full evidence later. Both kinds of records survive `/resume`.
+Other origins or addresses require their own verification.
 TLS certificate checks remain enabled. Redirects are returned without following
 them. Hostnames need a pinned IP; there is no implicit DNS resolution.
 Verification exchanges and ordinary HTTP requests have a 60-second total deadline

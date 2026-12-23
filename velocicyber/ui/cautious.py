@@ -20,7 +20,7 @@ from velocicyber.cautious.identity import (
     emergency_defaults,
     mode_label,
 )
-from velocicyber.cautious.network import exception_list, target
+from velocicyber.cautious.network import exception_list, log_payload, partial_log_match, target
 from velocicyber.cautious.review import ASSISTED_CHECKS
 from velocicyber.ui.widgets import Menu
 
@@ -286,6 +286,13 @@ class ActionReview(ModalScreen):
         self.dismiss(event.button.id == "action-approve")
 
 
+VERIFICATION_LABELS = {
+    "VERIFIED": "🟢 VERIFIED",
+    "PARTIALLY VERIFIED": "🟡 PARTIALLY VERIFIED",
+    "UNVERIFIED": "🔴 UNVERIFIED",
+}
+
+
 class VerificationForm(ModalScreen):
     DEFAULT_CSS = """
     VerificationForm { align: center middle; background: #000000 80%; }
@@ -295,6 +302,7 @@ class VerificationForm(ModalScreen):
     VerificationForm Input { height: 3; border: tall #ff39c8; background: #000000; }
     VerificationForm TextArea { height: 1fr; min-height: 4; background: #000000; color: #e3ffe7; }
     VerificationForm #verification-error { height: auto; color: #ff5555; }
+    VerificationForm #log-review { height: auto; color: #ffda44; }
     VerificationForm Horizontal { height: 3; }
     VerificationForm Button { min-width: 12; margin-right: 1; background: #000000; color: #39ff14; }
     """
@@ -309,10 +317,12 @@ class VerificationForm(ModalScreen):
         with Vertical():
             yield Label("Target identity verification · " + self.identity.reference, markup=False)
             if self.probe:
-                yield Label("Paste an actual target log as JSON: url, received_at (UTC ending Z), headers.\n"
-                            "Only confirm if this came from the target's logs. Model-generated text is not evidence.", markup=False)
+                yield Label("Paste real server log JSON. Full verification needs url, received_at and both headers.\n"
+                            "Missing headers? Include method, path, status and logged_at, completed_at or received_at "
+                            "in UTC (Z). Partial evidence cannot unlock traffic. Remove secrets before saving.", markup=False)
                 yield Label("Probe: " + self.probe["id"] + " · " + self.probe["target"]["url"], markup=False)
                 yield TextArea("", id="verification-body", soft_wrap=True, tab_behavior="focus")
+                yield Static("", id="log-review", markup=False)
             else:
                 yield Label("Use an authorized endpoint with a working header echo or accessible target log.\n"
                             "This approves one verification-only GET. Ordinary assessment traffic remains blocked.", markup=False)
@@ -341,10 +351,16 @@ class VerificationForm(ModalScreen):
         try:
             if self.probe:
                 body = self.query_one("#verification-body", TextArea)
-                value = json.loads(body.text)
-                if not isinstance(value, dict) or not all(k in value for k in ("url", "received_at", "headers")):
-                    raise ValueError("Evidence needs url, received_at, and received request headers.")
-                self.reviewed = {"probe_id": self.probe["id"], "text": body.text}
+                value = log_payload(body.text)
+                partial = value.get("headers") in (None, {})
+                if partial:
+                    partial_log_match(self.probe, value)
+                    self.query_one("#log-review", Static).update(
+                        "🟡 PARTIALLY VERIFIED · Save a private copy and a journal reference only. "
+                        "This does not establish identity or grant network access.")
+                elif not value.get("url") or not isinstance(value.get("received_at"), str):
+                    raise ValueError("Full verification needs url, received_at and both received identity headers.")
+                self.reviewed = {"probe_id": self.probe["id"], "text": body.text, "partial": partial}
                 body.read_only = True
             else:
                 url = self.query_one("#verification-url", Input).value
@@ -361,7 +377,9 @@ class VerificationForm(ModalScreen):
                     "evidence_method": self.kind,
                 }, indent=2))
             self.query_one("#verification-error", Static).update("")
-            self.query_one("#verification-confirm", Button).label = "Confirm target log" if self.probe else "Approve verification GET"
+            self.query_one("#verification-confirm", Button).label = (
+                "Save partial log" if self.reviewed.get("partial") else
+                "Confirm target log" if self.probe else "Approve verification GET")
             self.query_one("#verification-cancel", Button).focus()
         except (ValueError, TypeError) as error:
             self.query_one("#verification-error", Static).update(str(error))

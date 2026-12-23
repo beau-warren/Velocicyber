@@ -52,6 +52,7 @@ from velocicyber.sentinel.runtime import SentinelRuntime
 from velocicyber.sentinel.scope import read_scope
 from velocicyber.state import GPUStatus, State
 from velocicyber.ui.cautious import (
+    VERIFICATION_LABELS,
     ActionReview,
     AssessmentSetup,
     ModeLoading,
@@ -819,7 +820,7 @@ class VelocicyberApp(App):
             options.append(("approval", "Execution approval · " + ("Assisted" if self.engine.assisted else "Manual")))
         if active:
             options += [("verify", "Verify target — identity receipt"),
-                        ("target-log", "Target log — provide verification evidence"),
+                        ("target-log", "Target log — status and evidence"),
                         ("details", "Assessment identity, targets & named exceptions")]
         self.push_screen(Menu("Modes · " + (self.engine.mode_label if active else "Normal"), options, id="modes-menu"),
                          self.mode_selected)
@@ -857,8 +858,11 @@ class VelocicyberApp(App):
                 if not probes:
                     self.say("No verification exchanges yet. Choose Verify target first.")
                     return
-                self.push_screen(Menu("Choose the exact verification exchange recorded in the target log", [
-                    (probe, probe["started"][:19] + " · " + probe["target"]["url"]) for probe in probes
+                statuses = policy.verification_statuses()
+                self.push_screen(Menu("Select an exchange (UTC). Status applies to its origin and pinned IP.", [
+                    (probe, VERIFICATION_LABELS[statuses[probe["target"]["key"]]] + " · "
+                     + probe["started"][:19] + "Z · " + probe["target"]["url"] + " · " + probe["target"]["ip"])
+                    for probe in reversed(probes)
                 ]), self.target_log_selected)
             except (OSError, ValueError, RuntimeError) as error:
                 self.say(str(error))
@@ -867,7 +871,11 @@ class VelocicyberApp(App):
                 import json
                 policy = self.engine.assessment_network()
                 self.push_screen(Menu(self.engine.mode_label + " · saved identity and network policy", [(None, "Close")],
-                    details=policy.identity.description() + "\n\nVerified target/address pairs:\n"
+                    details=policy.identity.description() + "\n\nTarget status by origin and pinned IP:\n"
+                    + ("\n".join(VERIFICATION_LABELS[status] + " · " + key
+                                 for key, status in policy.verification_statuses().items())
+                       or "🔴 UNVERIFIED · No verification exchanges yet.")
+                    + "\n\nVerified target/address pairs:\n"
                     + json.dumps(policy.data["targets"], indent=2)
                     + ("\n\nNamed exceptions authorized for this scope/window:\n" if self.engine.emergency else
                        "\n\nNamed exceptions — EVERY use requires approval:\n")
@@ -1098,11 +1106,19 @@ class VelocicyberApp(App):
             policy = self.engine.assessment_network()
             self.verification_policy = policy
             if "probe_id" in result:
-                await asyncio.to_thread(policy.target_log, result["probe_id"], result["text"])
-                self.say("VERIFIED from operator-supplied target-log evidence. Identity and evidence are recorded.")
+                probe_id = result["probe_id"]
+                if result.get("partial"):
+                    saved = await asyncio.to_thread(policy.record_partial_log, probe_id, result["text"])
+                    message = ("Supporting log saved." if saved else "Supporting log already recorded.")
+                    message += " This record does not authorize traffic."
+                else:
+                    await asyncio.to_thread(policy.target_log, probe_id, result["text"])
+                    message = "Identity verified from operator-supplied target-log evidence."
             else:
                 reply = await asyncio.to_thread(policy.probe, result["url"], result["ip"], result["kind"])
-                self.say(reply["message"])
+                probe_id, message = reply["probe_id"], reply["message"]
+            key = policy.data["probes"][probe_id]["target"]["key"]
+            self.say(VERIFICATION_LABELS[policy.verification_statuses()[key]] + " · " + message)
         except Exception as error:
             self.say("Verification did not authorize assessment traffic: " + str(error))
         finally:

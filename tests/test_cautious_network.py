@@ -162,6 +162,127 @@ def test_operator_log_must_match_an_actual_recorded_probe(policy, echo):
     assert len(received) == 2
 
 
+def partial_record(probe):
+    return {
+        "url": probe["target"]["url"] + "/", "url_note": "Host supplied separately.",
+        "method": "GET", "path": "/", "status": 200, "headers": None,
+        "logged_at": probe["finished"][:23] + "Z", "logged_at_note": "Completion time",
+        "raw_log_line": "Private server log for fixture only",
+    }
+
+
+@pytest.mark.parametrize("emergency", [False, True])
+def test_partial_log_is_private_resumable_and_cannot_release_http(settings, identity, cautious_ready, echo, emergency):
+    from velocicyber.cautious.identity import EMERGENCY_MODE, MODE
+    from velocicyber.models.gpu_profiles import MOG_SEC_REPO
+
+    url, requests, _ = echo
+    settings.local_model = MOG_SEC_REPO
+    engine = cautious_ready(Engine(settings, State(active_provider="local", model_ready=True)))
+    session = engine.activate_cautious(identity, [], mode=EMERGENCY_MODE if emergency else MODE)
+    policy = engine.assessment_network()
+    row = policy.probe(url, "127.0.0.1", "target-log")
+    pid = row["probe_id"]
+    probe = policy.data["probes"][pid]
+    key = probe["target"]["key"]
+    record = partial_record(probe)
+    text = json.dumps(record)
+    assert policy.verification_statuses()[key] == "UNVERIFIED"
+    with pytest.raises(ValueError):
+        policy.target_log(pid, text)
+    assert policy.record_partial_log(pid, text)
+    assert not policy.record_partial_log(pid, text)
+    assert not policy.data["targets"]
+    engine.close()
+    engine.resume_session(session.metadata["id"])
+    policy = engine.assessment_network()
+    assert policy.verification_statuses()[key] == "PARTIALLY VERIFIED"
+    assert not policy.data["targets"]
+    evidence, = session.folder.glob("partial-target-log-*.json")
+    assert evidence.read_text() == text and evidence.stat().st_mode & 0o777 == 0o600
+    journal = (session.folder / "JOURNAL.MD").read_text()
+    assert "PARTIALLY VERIFIED" in journal and evidence.name in journal
+    partial_rows = [row for row in engine.journal().records() if row["kind"].startswith("PARTIALLY VERIFIED")]
+    assert len(partial_rows) == 1 and partial_rows[0]["evidence"]["file"] == evidence.name
+    assert record["raw_log_line"] not in journal and record["logged_at"] in journal
+    with pytest.raises(PermissionError, match="not verified"):
+        policy.http(http_request(url + "/work"), lambda *_: pytest.fail("Reached approval"))
+    assert len(requests) == 1
+    policy.target_log(pid, json.dumps({"url": url, "received_at": probe["finished"][:19] + "Z",
+                                       "headers": requests[0]["headers"]}))
+    assert policy.verification_statuses()[key] == "VERIFIED"
+    assert evidence.read_text() == text
+    assert policy.record_partial_log(pid, json.dumps(record, indent=2))
+    assert policy.verification_statuses()[key] == "VERIFIED"
+    engine.close()
+
+
+def test_partial_log_requires_a_matching_finished_probe(policy, echo):
+    url, requests, _ = echo
+    pid = policy.probe(url, "127.0.0.1", "target-log")["probe_id"]
+    probe = policy.data["probes"][pid]
+    value = partial_record(probe)
+    for changes in (
+        {"url": url + "/elsewhere"}, {"path": "/elsewhere"}, {"url": "https://different.invalid/"},
+        {"status": 404}, {"status": "200"}, {"method": "POST"}, {"headers": {"User-Agent": "other"}},
+        {"logged_at": None}, {"logged_at": "2001-01-01T00:00:00Z"}, {"logged_at": "missing"},
+        {"logged_at": 42}, {"received_at": "2001-01-01T00:00:00Z"},
+    ):
+        with pytest.raises(ValueError):
+            policy.record_partial_log(pid, json.dumps({**value, **changes}))
+    for text in ("[]", "null", "{", '{"path":"/","path":"/"}'):
+        with pytest.raises(ValueError):
+            policy.record_partial_log(pid, text)
+    with pytest.raises(ValueError):
+        policy.record_partial_log("not-recorded", json.dumps(value))
+    assert not list(policy.session.folder.glob("partial-target-log-*.json"))
+    assert policy.verification_statuses()[probe["target"]["key"]] == "UNVERIFIED"
+    assert policy.record_partial_log(pid, json.dumps({
+        "method": "GET", "path": "/", "status": 200, "completed_at": value["logged_at"]}))
+    probe["result"] = None
+    with pytest.raises(ValueError, match="completed exchange"):
+        policy.record_partial_log(pid, json.dumps(value))
+    assert len(requests) == 1 and not policy.data["targets"]
+
+
+async def test_operator_reviews_partial_log_before_saving(settings, identity, cautious_ready, echo):
+    from textual.widgets import Button, TextArea
+
+    from velocicyber.ui.app import VelocicyberApp
+
+    url, requests, _ = echo
+    app = VelocicyberApp(settings, demo=True)
+    cautious_ready(app.engine)
+    session = app.engine.activate_cautious(identity, [])
+    policy = app.engine.assessment_network()
+    pid = policy.probe(url, "127.0.0.1", "target-log")["probe_id"]
+    probe = policy.data["probes"][pid]
+    async with app.run_test(size=(110, 40)) as pilot:
+        app.mode_selected("target-log")
+        await pilot.pause()
+        assert "UNVERIFIED" in app.screen.options[0][1]
+        await pilot.press("enter")
+        await pilot.pause()
+        body = app.screen.query_one("#verification-body", TextArea)
+        body.load_text(json.dumps(partial_record(probe)))
+        await pilot.click("#verification-confirm")
+        await pilot.pause(0.4)
+        assert body.read_only and str(app.screen.query_one("#verification-confirm", Button).label) == "Save partial log"
+        assert not list(session.folder.glob("partial-target-log-*.json"))
+        await pilot.click("#verification-confirm")
+        await app.workers.wait_for_complete()
+        await pilot.pause()
+        app.mode_selected("target-log")
+        await pilot.pause()
+        assert "PARTIALLY VERIFIED" in app.screen.options[0][1]
+        await pilot.press("escape")
+        app.mode_selected("details")
+        await pilot.pause()
+        assert "PARTIALLY VERIFIED" in app.screen.details
+        assert len(requests) == 1 and not app.engine.assessment_network().data["targets"]
+    app.engine.close()
+
+
 def named(port=22):
     return {"name": "qa-ssh", "protocol": "ssh", "ip": "192.0.2.9", "port": port,
             "purpose": "Inspect the duplicate QA environment over SSH."}
