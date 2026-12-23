@@ -179,7 +179,9 @@ during an active upload. See [model staging](docs/usage.md#first-session) for de
 
 Both assessment workflows lock the sandbox and enforce the authorized UTC window.
 Use [`/Modes → Verify target`](docs/modes.md#verify-before-assessment-traffic) to start a request
-or enter server evidence for the current one. **Assessment identity, targets & named exceptions**
+or enter server evidence for the current one. **Admin email** lets you copy a request
+draft and journal a pasted or `.eml` reply without changing verification.
+**Assessment identity, targets & named exceptions**
 remains a separate option for reviewing saved details.
 Only verified targets can receive assessment HTTP requests.
 In **Cautious & Professional Mode**,

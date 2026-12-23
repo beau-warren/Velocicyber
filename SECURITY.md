@@ -191,6 +191,14 @@ The harness saves the entered fields in a private session file and references
 its name and SHA-256 digest in the journal. Earlier exchanges are read-only. A full verification depends on the reliability of the echo
 or log. Approval alone cannot establish authorization or guarantee that a script is safe.
 
+**Admin email** is for recordkeeping only. Imported sender names, addresses and
+dates are unverified. The harness has no inbox access and sends no mail. Review
+the draft before sharing it and redact comments before saving. The private
+journal retains the reported address, reviewed excerpt and input digest.
+The importer does not archive the original message, render HTML, open
+attachments or send correspondence to models or datasets. An imported reply
+never grants access to a target.
+
 A confirmed upload permits cleanup of its local collected records. Conversation history and other runtime diagnostics have separate retention. Sentinel predictions need independent review before use as supervised labels.
 
 <a name="provider-privacy-documentation"></a>
