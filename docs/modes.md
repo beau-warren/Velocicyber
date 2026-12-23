@@ -345,6 +345,30 @@ alone is not target-side identity verification. Plain HTTP echoes and operator
 logs have the assurance of their source; these records are not cryptographic
 attestation or proof of authorization to test.
 
+**Administrator correspondence**
+
+Once the latest verification GET has a response, open
+**`/Modes → Verify target → Admin email`**. This works in both assessment modes.
+Opening the form sends no traffic.
+
+1. Choose **Email draft → Copy draft** to prepare a message with the assessment
+   and request references. Check the contents and send it from your mail app.
+   The draft omits identity headers and URL query values.
+2. Choose **Paste reply** or **Import .eml**. For pasted replies, include From,
+   Date and Subject if available. For a file, browse or enter its path. Files
+   must include plain text and be at most 1 MiB. For HTML-only messages, paste
+   the visible reply instead.
+3. Choose **Review reply**. Check the reported sender, timestamp, references
+   and response. Choose **Confirmed**, **Inconclusive** or **Denied** if the
+   wording is unclear. Remove sensitive material from the journal comment.
+4. Choose **Save to journal**. A conflicting reference blocks the import.
+   When the request reference is missing, independently match the reply to
+   the displayed request before choosing **Link & save**.
+
+The entry records your interpretation of receipt. It cannot verify the sender,
+change technical verification or authorize traffic. Keep the original email
+for your records. See [activity journals](usage.md#activity-journals).
+
 <a name="named-exceptions"></a>
 
 ### ![Named exceptions](../assets/docs/headings/h3-named-exceptions.svg)
