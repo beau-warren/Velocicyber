@@ -27,6 +27,7 @@ from velocicyber.updates.source import (
     github_token,
     installed_source,
     revision,
+    update_branch,
 )
 
 PENDING = "harness-update-pending.json"
@@ -71,6 +72,7 @@ class SourceUpdater:
     def __init__(self, settings, notify=print):
         self.settings, self.notify = settings, notify
         self.root, self.runtime = settings.root, settings.runtime
+        self.branch = None
 
     def download(self, commit, destination, *, transport=None):
         if not revision(commit):
@@ -209,8 +211,10 @@ class SourceUpdater:
         if kind == "git":
             if git(self.root, "status", "--porcelain", "--untracked-files=all"):
                 raise RuntimeError("Local source changes are present. Commit or save them before updating; nothing was overwritten.")
-            if git(self.root, "branch", "--show-current") != "main":
-                raise RuntimeError("Automatic source updates require the main branch.")
+            current_branch = update_branch(self.root)
+            if self.branch and self.branch != current_branch:
+                raise RuntimeError("Update branch changed while staging. Restart the harness.")
+            self.branch = current_branch
         return kind
 
     def fetch_git(self, target, run):
@@ -220,7 +224,9 @@ class SourceUpdater:
         env = clean_environment()
         env.update(GIT_ASKPASS=str(helper), GIT_TERMINAL_PROMPT="0", VELOCICYBER_UPDATE_TOKEN=github_token(self.settings))
         try:
-            git(self.root, "-c", "credential.helper=", "fetch", "--no-tags", REMOTE, target, env=env)
+            # Fetch the checked branch and require the exact commit approved by the check.
+            ref = f"refs/heads/{self.branch}:refs/remotes/origin/{self.branch}"
+            git(self.root, "-c", "credential.helper=", "fetch", "--no-tags", REMOTE, ref, env=env)
         finally:
             helper.unlink(missing_ok=True)
         if git(self.root, "rev-parse", "FETCH_HEAD") != target:

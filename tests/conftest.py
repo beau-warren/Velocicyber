@@ -18,7 +18,7 @@ def native_engine():
     try:
         return Settings(root=root, local_model="", dataset_repo="").engine()
     except RuntimeError:
-        pytest.skip("Install the pinned ARM64 engine for integration tests")
+        pytest.skip("Install the pinned Linux engine for integration tests")
 
 
 @pytest.fixture

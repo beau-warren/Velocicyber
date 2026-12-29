@@ -241,10 +241,11 @@ def test_manual_update_dispatch_is_exact(settings, monkeypatch, components):
 
 
 @pytest.mark.parametrize("validation_failure", [False, True])
-def test_git_update_and_rollback(source_update, tmp_path, monkeypatch, validation_failure):
+@pytest.mark.parametrize("branch", ["main", "workstation/p6000"])
+def test_git_update_and_rollback(source_update, tmp_path, monkeypatch, validation_failure, branch):
     updater, _, candidate = source_update
     root = updater.root
-    git(root, "init", "-b", "main")
+    git(root, "init", "-b", branch)
     git(root, "config", "user.name", "Fixture")
     git(root, "config", "user.email", "fixture@example.invalid")
     (root / ".gitignore").write_text(".env\nModules.txt\n.runtime/\nssh-keys/\nworkspace/\nconfig/\nbaseline-fixture/\ncandidate-fixture/\n")
@@ -272,10 +273,7 @@ def test_git_update_and_rollback(source_update, tmp_path, monkeypatch, validatio
     git(root, "remote", "add", "origin", REMOTE)
     shutil.copy2(root / ".gitignore", candidate / ".gitignore")
 
-    def fetch(commit, run):
-        git(root, "fetch", str(moved), commit)
-
-    monkeypatch.setattr(updater, "fetch_git", fetch)
+    monkeypatch.setattr("velocicyber.updates.updater.REMOTE", str(moved))
     monkeypatch.setattr(updater, "download", lambda *args: pytest.fail("Git updates must not download tarballs"))
     def validate(source, run):
         assert (source / "app.py").read_text() == "new"
@@ -443,3 +441,24 @@ def test_git_staging_bounds_size_before_reading_blobs(settings, monkeypatch):
     with pytest.raises(ValueError, match="update limit"):
         SourceUpdater(settings).stage_git(NEW, staged)
     assert not staged.exists()
+
+
+async def test_workstation_updates_are_branch_specific(settings):
+    root = settings.root
+    git(root, "init", "-b", "workstation/p6000")
+    git(root, "remote", "add", "origin", REMOTE)
+    git(root, "-c", "user.name=Test", "-c", "user.email=test@example.invalid",
+        "commit", "--allow-empty", "-m", "fixture")
+    checker = SourceChecker(settings)
+
+    def respond(request):
+        assert request.url.path.endswith("/git/ref/heads/workstation/p6000")
+        return httpx.Response(200, json={"object": {"sha": checker.installed}})
+
+    await checker.check(transport=httpx.MockTransport(respond))
+    assert checker.result["status"] == "identical"
+    assert "Latest workstation/p6000" in checker.details()
+    git(root, "switch", "-c", "main")
+    assert not SourceChecker(settings).result
+    git(root, "switch", "-c", "unmanaged")
+    assert SourceChecker(settings).config_error

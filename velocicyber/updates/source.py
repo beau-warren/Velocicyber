@@ -15,6 +15,7 @@ from velocicyber.providers.github import get
 REPOSITORY = "beau-warren/Velocicyber"
 API = "https://api.github.com/repos/" + REPOSITORY
 REMOTE = "https://github.com/" + REPOSITORY + ".git"
+WORKSTATION_BRANCH = "workstation/p6000"
 
 
 def revision(value):
@@ -35,6 +36,13 @@ def git(root, *arguments, env=None):
         # Git diagnostics can include credentials or signed URLs. Never echo them.
         raise RuntimeError("Git operation failed: " + arguments[0] + ". Check repository access and local changes.")
     return result.stdout.strip()
+
+
+def update_branch(root):
+    branch = git(root, "branch", "--show-current")
+    if branch not in {"main", WORKSTATION_BRANCH}:
+        raise RuntimeError("Source updates require main or " + WORKSTATION_BRANCH + ".")
+    return branch
 
 
 def installed_source(root):
@@ -78,15 +86,19 @@ class SourceChecker:
         self.config_error = ""
         self.startup_notice = ""
         self.checked_this_launch = False
+        self.branch = "main"
         self.kind, self.installed = "", ""
         try:
             self.kind, self.installed = installed_source(settings.root)
+            if self.kind == "git":
+                self.branch = update_branch(settings.root)
         except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
-            self.config_error = "Source revision unavailable. Use an official Git clone or curl installation."
+            self.config_error = "Source revision unavailable. Use official main, workstation/p6000 or a curl installation."
         try:
             cached = json.loads(self.path.read_text())
             if (isinstance(cached, dict) and cached.get("schema") == 1
                     and cached.get("installed") == self.installed
+                    and cached.get("branch", "main") == self.branch
                     and revision(cached.get("latest"))
                     and cached.get("status") in {"identical", "behind", "ahead", "diverged"}
                     and isinstance(cached.get("error"), str)):
@@ -111,14 +123,14 @@ class SourceChecker:
         if self.config_error or self.checked_this_launch:
             return
         self.checked_this_launch = True
-        result = {**self.result, "schema": 1, "installed": self.installed,
+        result = {**self.result, "schema": 1, "branch": self.branch, "installed": self.installed,
                   "checked_at": time.time(), "error": ""}
         try:
             async with httpx.AsyncClient(
                 headers=github_headers(self.settings), transport=transport,
                 follow_redirects=False, timeout=httpx.Timeout(30, connect=15),
             ) as client:
-                response = await get(client, API + "/git/ref/heads/main")
+                response = await get(client, API + "/git/ref/heads/" + self.branch)
                 response.raise_for_status()
                 latest = response.json().get("object", {}).get("sha")
                 if not revision(latest):
@@ -153,7 +165,7 @@ class SourceChecker:
         return "\n".join([
             "Velocicyber harness: " + self.indicator()[0],
             "Installed source: " + (self.installed[:12] or "unknown"),
-            "Latest main: " + (self.result.get("latest", "")[:12] or "not checked"),
+            f"Latest {self.branch}: " + (self.result.get("latest", "")[:12] or "not checked"),
             self.config_error or self.result.get("error", ""),
             "Source: https://github.com/" + REPOSITORY,
             "Automatic repo updates on launch: " + self.settings.options.get("AUTO_UPDATE_HARNESS", "OFF"),

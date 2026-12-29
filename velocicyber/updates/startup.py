@@ -94,7 +94,7 @@ def startup_updates(settings, notify=print):
     checker = SourceChecker(settings)
     if checker.installed != target:
         raise RuntimeError("Updated source could not be verified. Close and reopen the harness.")
-    checker.result = {"schema": 1, "installed": target, "latest": target,
+    checker.result = {"schema": 1, "branch": checker.branch, "installed": target, "latest": target,
                       "status": "identical", "error": "", "checked_at": time.time()}
     private_write(checker.path, json.dumps(checker.result) + "\n")
     notify("Restarting Velocicyber with the tested update…")

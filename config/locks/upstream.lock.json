@@ -1,8 +1,14 @@
 {
   "repository": "https://github.com/openinterpreter/openinterpreter",
   "tag": "rust-v0.0.61",
-  "asset": "open-interpreter-package-aarch64-unknown-linux-musl.tar.gz",
-  "sha256": "effe6105616594279727bac659dce8331d3a88ce0476acfa1dcfe2bc9fbf4331",
-  "size": 235219202,
-  "url": "https://github.com/openinterpreter/openinterpreter/releases/download/rust-v0.0.61/open-interpreter-package-aarch64-unknown-linux-musl.tar.gz"
+  "packages": {
+    "aarch64-unknown-linux-musl": {
+      "size": 235219202,
+      "sha256": "effe6105616594279727bac659dce8331d3a88ce0476acfa1dcfe2bc9fbf4331"
+    },
+    "x86_64-unknown-linux-musl": {
+      "size": 252343366,
+      "sha256": "861fa2022f4e8934e754240f05a2f3fd7ea59b4a44a4b5ea8c2bd4eddcb34be7"
+    }
+  }
 }

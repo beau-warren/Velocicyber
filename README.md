@@ -31,8 +31,8 @@
 
 Velocicyber is a terminal coding harness for authorized red-team, blue-team,
 and security research. It pairs one coding agent with a human operator and an
-optional scope observer. The primary target is a **Raspberry Pi 5 with
-16 GB RAM running 64-bit Linux**.
+optional scope observer. The execution engine supports Linux ARM64 on the Raspberry Pi 5
+and x86-64 Linux workstations. See [workstation installation](docs/installation.md#platform-support).
 
 Model availability and live validation vary by provider and serving profile.
 See [model setup](docs/models.md) and each model's **More Details** menu before
@@ -219,9 +219,8 @@ predictions are not verified labels. See [data handling](docs/usage.md#data-and-
 
 ## ![Current limitations](assets/docs/headings/h2-current-limitations.svg)
 
-- The engine/runtime installation path targets Linux ARM64 on the Pi. Other
-  platforms, including x86-64 Linux/WSL2, Windows and macOS, need compatible
-  runtimes and validation.
+- The Pi CPU model installers target Linux ARM64. Windows, macOS and WSL2
+  remain unverified.
 - GPU deployment is integrated with Lambda. Personal-workstation GPU management
   and additional cloud/API providers need integration work.
 - Only one Pi coding model can run at a time. A Pi coding model and local sentinel

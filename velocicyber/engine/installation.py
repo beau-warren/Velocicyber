@@ -3,12 +3,44 @@
 import fcntl
 import json
 import os
+import platform
 from contextlib import contextmanager
 from pathlib import Path
 
 ACTIVE_FILE = "engine-active.json"
 RECOVERY_FILE = "engine-rollback.json"
 UPDATE_NOTICE_FILE = "engine-update-notice.json"
+
+
+def engine_target():
+    machine = platform.machine().lower()
+    cpu = {"arm64": "aarch64", "aarch64": "aarch64", "amd64": "x86_64", "x86_64": "x86_64"}
+    if platform.system() != "Linux" or machine not in cpu:
+        raise RuntimeError("Managed execution engines require Linux ARM64 or x86-64.")
+    return cpu[machine] + "-unknown-linux-musl"
+
+
+def engine_asset():
+    return f"open-interpreter-package-{engine_target()}.tar.gz"
+
+
+def pinned_engine(root):
+    lock = json.loads((root / "config/locks/upstream.lock.json").read_text())
+    packages = lock.pop("packages")
+    asset = engine_asset()
+    url = f"{lock['repository']}/releases/download/{lock['tag']}/{asset}"
+    return {**lock, **packages[engine_target()], "asset": asset, "url": url}
+
+
+def verify_package(bundle, tag):
+    package = json.loads((bundle / "codex-package.json").read_text())
+    if (
+        package.get("variant") != "open-interpreter"
+        or package.get("target") != engine_target()
+        or package.get("entrypoint") != "bin/interpreter"
+        or "rust-v" + package.get("version", "") != tag
+    ):
+        raise RuntimeError("Downloaded package identity does not match its release or platform.")
 
 
 def runtime_path(runtime, relative):

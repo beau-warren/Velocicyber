@@ -1,4 +1,4 @@
-"""Runs the real pinned ARM64 Open Interpreter against a local fake model only."""
+"""Runs the real pinned Linux Open Interpreter against a local fake model only."""
 
 import asyncio
 import json

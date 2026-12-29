@@ -5,7 +5,6 @@ import hashlib
 import importlib.util
 import json
 import os
-import platform
 import re
 import shutil
 import signal
@@ -24,13 +23,15 @@ from velocicyber.engine.installation import (
     RECOVERY_FILE,
     UPDATE_NOTICE_FILE,
     active_record,
+    engine_asset,
     engine_lease,
+    engine_target,
+    pinned_engine,
     runtime_path,
+    verify_package,
 )
 from velocicyber.engine.releases import API, REPOSITORY, rust_version, stable_rust_release
 from velocicyber.engine.sessions import private_write
-
-ASSET = "open-interpreter-package-aarch64-unknown-linux-musl.tar.gz"
 
 
 def save_json(path, value):
@@ -79,8 +80,7 @@ class EngineUpdater:
         self.root = self.runtime / "engine-updates"
 
     def preflight(self, *, testing=True):
-        if platform.system() != "Linux" or platform.machine() not in {"aarch64", "arm64"}:
-            raise RuntimeError("This updater currently supports the Raspberry Pi Linux ARM64 bundle.")
+        engine_target()
         if self.settings.options.get("INTERPRETER_BIN"):
             raise RuntimeError("Remove the INTERPRETER_BIN override before using managed updates.")
         for name in ("pytest", "pytest_asyncio") if testing else ():
@@ -106,17 +106,18 @@ class EngineUpdater:
         if not stable_rust_release(release):
             raise RuntimeError("The selected release is not a stable Rust release.")
         tag = release["tag_name"]
-        asset = next((a for a in release.get("assets", []) if a["name"] == ASSET), None)
+        name = engine_asset()
+        asset = next((a for a in release.get("assets", []) if a["name"] == name), None)
         if not asset or not re.fullmatch(r"sha256:[a-f0-9]{64}", asset.get("digest") or ""):
-            raise RuntimeError("The ARM64 bundle or its official SHA256 digest is missing.")
-        url = f"{REPOSITORY}/releases/download/{tag}/{ASSET}"
+            raise RuntimeError("The matching platform bundle or its official SHA256 digest is missing.")
+        url = f"{REPOSITORY}/releases/download/{tag}/{name}"
         if (
             asset.get("browser_download_url") != url
             or not isinstance(asset.get("size"), int) or not 0 < asset["size"] <= 1024**3
         ):
             raise RuntimeError("Unexpected upstream asset metadata.")
         return {
-            "repository": REPOSITORY, "tag": tag, "asset": ASSET,
+            "repository": REPOSITORY, "tag": tag, "asset": name,
             "sha256": asset["digest"].split(":", 1)[1], "size": asset["size"], "url": url,
         }
 
@@ -133,7 +134,7 @@ class EngineUpdater:
             folder = self.root / (release["tag"] + "-" + release["sha256"][:16])
             folder.mkdir(mode=0o700, exist_ok=True)
             self.notify(f"Staging {release['tag']} ({release['size'] / 1024**2:.1f} MiB).")
-            archive = folder / ASSET
+            archive = folder / release["asset"]
             if not archive.exists() or sha256(archive) != release["sha256"]:
                 if shutil.disk_usage(self.runtime).free < release["size"] * 10 + 1024**3:
                     raise RuntimeError("Not enough free disk space to stage and test this engine.")
@@ -151,14 +152,7 @@ class EngineUpdater:
                 if sum(item.size for item in members) > 4 * 1024**3:
                     raise RuntimeError("Engine archive expands beyond the supported size limit.")
                 tar.extractall(bundle, members=members, filter="data")
-            package = json.loads((bundle / "codex-package.json").read_text())
-            if (
-                package.get("variant") != "open-interpreter"
-                or package.get("target") != "aarch64-unknown-linux-musl"
-                or package.get("entrypoint") != "bin/interpreter"
-                or "rust-v" + package.get("version", "") != release["tag"]
-            ):
-                raise RuntimeError("Downloaded package identity does not match its release.")
+            verify_package(bundle, release["tag"])
             binary = bundle / "bin/interpreter"
             if binary_tag(binary) != release["tag"]:
                 raise RuntimeError("Downloaded engine's actual version does not match its release.")
@@ -227,7 +221,7 @@ class EngineUpdater:
         previous = active_record(self.runtime) or {
             "schema": 1,
             "entrypoint": str(self.settings.engine().relative_to(self.runtime)),
-            "release": json.loads((self.settings.root / "config/locks/upstream.lock.json").read_text()),
+            "release": pinned_engine(self.settings.root),
         }
         backup = self.root / ("backup-" + uuid.uuid4().hex)
         backup.mkdir(mode=0o700)

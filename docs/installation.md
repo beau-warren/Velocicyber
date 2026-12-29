@@ -13,13 +13,23 @@ Requirements: Python 3.11 or newer with `venv`, Git, and an internet connection 
 
 ## ![Platform support](../assets/docs/headings/h2-platform-support.svg)
 
-The validated target is a 16 GB Raspberry Pi 5 running 64-bit Linux. The Python
-interface may install on other Linux systems, including WSL2, but the current
-engine installer/updater and Pi model installers require Linux ARM64. Standard
-x86-64 Linux and WSL2 need compatible engine and serving packages plus testing
-before end-to-end support can be claimed. The engine installer/updater check for
-Linux ARM64. Automatic selection of runtime packages for other platforms is not
-implemented.
+The managed execution engine supports Linux ARM64 and x86-64. Installation
+and manual upgrades select the matching official Linux package. The Pi CPU
+model installers still target ARM64. WSL2, macOS and Windows are unverified.
+
+For the workstation branch, keep the development and installed copies separate.
+In the directory where you want the installation, run:
+
+```bash
+git clone --branch workstation/p6000 --single-branch https://github.com/beau-warren/Velocicyber.git harness
+cd harness
+./install.sh
+.venv/bin/python scripts/install/install_engine.py
+./velocicyber.sh doctor
+```
+
+Set `AUTO_UPDATE_HARNESS=ON` in the installation's private `Modules.txt` to
+follow the checked-out branch on normal launches. Leave it off in your development copy.
 
 Default closed access also requires **Bubblewrap** and working unprivileged Linux
 user namespaces. On Raspberry Pi OS/Debian, install it with
@@ -105,7 +115,7 @@ The first launch runs setup before opening the main menu. Every optional item ca
 11. Optional Lambda SSH setup: registered key name and private key file. Select a file from `ssh-keys` or enter a path; external keys are copied into this installation with `0600` permissions. No instance is launched.
 
 The default engine for new installations is **Open Interpreter rust-v0.0.61**
-for Linux ARM64 (about **235 MB**, checksum-verified). Updating the harness
+for Linux ARM64 (235 MB) or x86-64 (252 MB). The installer verifies size and SHA-256. Updating the harness
 source does not replace an already installed engine; use `/update` to review
 and approve an engine upgrade.
 
@@ -201,7 +211,8 @@ See [Model setup](models.md) for Lambda SSH configuration and optional Pi downlo
 
 ## ![Updates and rollback](../assets/docs/headings/h2-updates-and-rollback.svg)
 
-The top-right indicator checks Velocicyber's official GitHub `main` branch and
+The top-right indicator checks the current official Git branch (`main` or
+`workstation/p6000`, with `main` for archive installs) and
 stable Open Interpreter engine releases once per launch. **UPDATE AVAILABLE**
 means one or both have an update; `/updates-info` lists each installed and latest
 version, errors, and the engine's published security advisories. A failed check
@@ -270,7 +281,8 @@ maintenance. Restart the harness after updating. Existing copies that predate
 repo-update support need a one-time Git pull before this feature can detect later
 source updates.
 
-Git installations must use the official origin and a clean `main` branch; local
+Git installations must use the official origin and a clean `main` or
+`workstation/p6000` checkout. Local
 source changes and untracked conflicts block activation. Curl installations use
 their `.runtime/source-install.json` receipt and check source hashes before
 replacement. Modified source and forks require manual reconciliation. Credentials,

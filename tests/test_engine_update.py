@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 
 import httpx
 import pytest
@@ -7,11 +8,15 @@ from velocicyber.engine.installation import (
     ACTIVE_FILE,
     RECOVERY_FILE,
     UPDATE_NOTICE_FILE,
+    engine_asset,
     engine_lease,
+    engine_target,
+    pinned_engine,
     take_update_notice,
+    verify_package,
 )
 from velocicyber.engine.releases import REPOSITORY
-from velocicyber.engine.updater import ASSET, EngineUpdater, interactive_update, save_json, sha256
+from velocicyber.engine.updater import EngineUpdater, interactive_update, save_json, sha256
 
 
 def make_engine(folder, version):
@@ -30,7 +35,9 @@ def maintenance(settings):
     current = make_engine(settings.runtime / "engine", "0.0.45")
     (settings.root / "tests").mkdir()
     (settings.root / "tests/test_engine_integration.py").touch()
-    save_json(settings.root / "config/locks/upstream.lock.json", {"repository": REPOSITORY, "tag": "rust-v0.0.45"})
+    save_json(settings.root / "config/locks/upstream.lock.json", {
+        "repository": REPOSITORY, "tag": "rust-v0.0.45", "packages": {engine_target(): {}},
+    })
     folder = settings.runtime / "engine-updates/candidate"
     binary = make_engine(folder, "0.0.55")
     candidate = {
@@ -225,7 +232,7 @@ def test_release_requires_official_matching_asset_digest(settings):
     updater = EngineUpdater(settings)
     release = {
         "tag_name": "rust-v0.0.55", "draft": False, "prerelease": False,
-        "assets": [{"name": ASSET, "size": 10}],
+        "assets": [{"name": engine_asset(), "size": 10}],
     }
     with httpx.Client(transport=httpx.MockTransport(lambda _: httpx.Response(200, json=release))) as client:
         with pytest.raises(RuntimeError, match="SHA256"):
@@ -273,3 +280,37 @@ async def test_update_menu_requires_confirmation_and_demo_cannot_mutate(settings
         app.demo = True
         app.command("update-engine")
         assert not app.maintenance_action and exits == [True]
+
+
+@pytest.mark.parametrize("machine,cpu,size", [
+    ("arm64", "aarch64", 235219202), ("aarch64", "aarch64", 235219202),
+    ("AMD64", "x86_64", 252343366), ("x86_64", "x86_64", 252343366),
+])
+def test_platform_selects_matching_pin_and_release(monkeypatch, settings, machine, cpu, size):
+    monkeypatch.setattr("platform.system", lambda: "Linux")
+    monkeypatch.setattr("platform.machine", lambda: machine)
+    pin = pinned_engine(Path(__file__).resolve().parents[1])
+    assert pin["size"] == size and pin["asset"] == f"open-interpreter-package-{cpu}-unknown-linux-musl.tar.gz"
+    release = {
+        "tag_name": pin["tag"], "draft": False, "prerelease": False,
+        "assets": [{"name": pin["asset"], "size": size, "digest": "sha256:" + pin["sha256"],
+                    "browser_download_url": pin["url"]}],
+    }
+    with httpx.Client(transport=httpx.MockTransport(lambda _: httpx.Response(200, json=release))) as client:
+        assert EngineUpdater(settings).release(client) == pin
+    package = {"variant": "open-interpreter", "entrypoint": "bin/interpreter",
+               "version": pin["tag"].removeprefix("rust-v"), "target": engine_target()}
+    metadata = settings.root / "codex-package.json"
+    metadata.write_text(json.dumps(package))
+    verify_package(settings.root, pin["tag"])
+    metadata.write_text(json.dumps({**package, "target": "wrong-architecture"}))
+    with pytest.raises(RuntimeError, match="platform"):
+        verify_package(settings.root, pin["tag"])
+
+
+@pytest.mark.parametrize("system,cpu", [("Linux", "i686"), ("Darwin", "arm64")])
+def test_engine_rejects_unknown_platform_before_download(monkeypatch, system, cpu):
+    monkeypatch.setattr("platform.system", lambda: system)
+    monkeypatch.setattr("platform.machine", lambda: cpu)
+    with pytest.raises(RuntimeError, match="Linux"):
+        engine_asset()
