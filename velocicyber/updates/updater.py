@@ -192,7 +192,7 @@ class SourceUpdater:
         )
         self.command([str(python), "-m", "pytest", "-p", "pytest_asyncio.plugin", "-q",
                       "--basetemp=" + str(run / "fixtures"), "--junitxml=" + str(report)],
-                     source, run / "tests.log", env=env)
+                     source, run / "tests.log", env=env, timeout=1800)
         cases = ET.parse(report).findall(".//testcase")
         if not cases or all(case.find("skipped") is not None for case in cases) or any(
                 case.find(kind) is not None for case in cases for kind in ("failure", "error")):

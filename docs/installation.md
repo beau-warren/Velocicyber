@@ -240,7 +240,8 @@ Engine updates keep their existing compatibility gate and conversation backup.
 Harness updates stage the exact source revision and run its offline test suite
 before changing the active files. Git installations fetch new Git objects and
 stage their files locally, avoiding another full source-archive download. Curl
-installations use the bounded archive-download path. This test phase may take a few minutes. Changed
+installations use the bounded archive-download path. The staged test suite can take
+several minutes and has a 30-minute timeout. Changed
 Python dependencies are built and tested in a separate environment. The dependency lock includes the Python build backend;
 staging checks the same build mode used during activation. If an older update
 rolled back with `Cannot import 'setuptools.build_meta'`, retry against the latest
