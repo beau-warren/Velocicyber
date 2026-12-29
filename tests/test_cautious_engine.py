@@ -174,9 +174,11 @@ async def test_native_helper_requires_separate_request_approval(settings, native
         def do_POST(self):
             provider_calls.append(json.loads(self.rfile.read(int(self.headers["Content-Length"]))))
             if len(provider_calls) == 1:
+                # The next turn ends the fixture. Allow both approvals and the
+                # local journal writes to finish before returning control.
                 delta = {"role": "assistant", "content": "Use the controlled helper to read the verified endpoint; no files will be changed.",
                          "tool_calls": [{"index": 0, "id": "helper-fixture", "type": "function", "function": {
-                             "name": "exec_command", "arguments": json.dumps({"cmd": command, "yield_time_ms": 1000})}}]}
+                             "name": "exec_command", "arguments": json.dumps({"cmd": command, "yield_time_ms": 10000})}}]}
                 finish = "tool_calls"
             else:
                 delta, finish = {"role": "assistant", "content": "The controlled request finished."}, "stop"
