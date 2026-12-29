@@ -30,6 +30,7 @@ cd harness
 
 Set `AUTO_UPDATE_HARNESS=ON` in the installation's private `Modules.txt` to
 follow the checked-out branch on normal launches. Leave it off in your development copy.
+For local GPU inference, see [Quadro P6000 setup](models.md#quadro-p6000).
 
 Default closed access also requires **Bubblewrap** and working unprivileged Linux
 user namespaces. On Raspberry Pi OS/Debian, install it with

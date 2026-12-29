@@ -1,6 +1,8 @@
 # Copy to Modules.txt to customize this installation. This file contains no credentials.
 # Optional: test and apply official repo updates before the UI opens. Engine upgrades stay manual.
 AUTO_UPDATE_HARNESS=OFF
+# Enable the local Quadro P6000 option, or register a GGUF with ./velocicyber.sh p6000 FILE.
+P6000_ENABLED=OFF
 # No GPU model is selected automatically.
 HUGGINGFACE_MODEL=
 # MOG offers 64k or 1m in /local & cloud models; both use the same checkpoint.

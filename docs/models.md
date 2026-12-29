@@ -364,6 +364,41 @@ append any missing repository IDs there. Adding an arbitrary repository ID does
 not create a compatible serving profile; unsupported models need an adapter and
 validation. No GPU model is selected automatically at launch.
 
+## Quadro P6000
+
+On the Linux x86-64 workstation branch, use a trusted, single-file GGUF chat
+model with a tool-capable template and at least 8,192 tokens of context. Start
+with a small quantized model. The Lambda and Pi profiles use their own serving
+runtimes and are not automatically compatible with this option.
+
+Use a Vulkan build of [llama.cpp](https://github.com/ggml-org/llama.cpp).
+On Omarchy the packages are `llama-cpp` and `ggml-vulkan`. A local installation
+under `.runtime/p6000/runtime/usr` takes precedence over `llama-server` on PATH.
+Check the device and register your model from the installation directory.
+
+```bash
+./velocicyber.sh p6000
+./velocicyber.sh p6000 "$HOME/models/example.gguf"
+./velocicyber.sh
+```
+
+Replace the example path with your file. Add `--sha256 DIGEST` to compare with
+a publisher checksum before registration. Without that flag the harness records
+the local digest. Either way, it rechecks the file before loading. The private
+`Modules.txt` stores the path and digest. No model weights are copied or downloaded.
+Close the harness before registering a different file.
+
+Open `/local`, select **local/Quadro-P6000-GGUF** and confirm. The harness
+requests all layers on the P6000, reserves an estimated 3 GiB beyond the file
+size for buffers and context, and serves one request at a time. If loading
+fails, check `.runtime/p6000/server.log` and available VRAM. Use **Stop on-device
+model** to release memory. The `/gpu` controls are for paid Lambda instances.
+
+The host starts an authenticated loopback server with the web UI disabled.
+The execution engine retains its usual sandbox. Tool compatibility depends on
+the model and template. A synthetic model verified Vulkan offload and token
+generation on a 24 GiB P6000. Full-size coding performance remains unmeasured.
+
 <a name="optional-pi-models"></a>
 
 ## ![Optional Pi models](../assets/docs/headings/h2-optional-pi-models.svg)

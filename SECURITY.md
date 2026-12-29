@@ -149,6 +149,11 @@ Compatibility tests and artifact checksums
 do not establish that model behavior is benign or that every attack is contained;
 see [model supply-chain risk](#model-supply-chain-and-backdoor-risk).
 
+For the P6000 the host starts llama.cpp on loopback with a temporary key,
+without provider credentials. The GGUF digest checks for changes after registration.
+Verify the file source and publisher digest separately. The host runs the model
+server outside the engine sandbox to access the GPU.
+
 Local API/Pi inference endpoints use loopback listeners. The Lambda inference port is published to host loopback and forwarded over SSH; listeners inside its container are not a public host binding. Users control their own cloud firewall rules. SSH uses first-use trust (`accept-new`) and persists known host keys; out-of-band fingerprint validation is still recommended.
 
 GPU containers started before the separate-token update retain their previous

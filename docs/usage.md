@@ -7,7 +7,8 @@
 ## ![First session](../assets/docs/headings/h2-first-session.svg)
 
 - `/api`: select CyberSeek (the default), CyberKimi or CyberGLM.
-- `/local & cloud models` (shortcut `/local`): select a Pi CPU or Lambda GPU model,
+- `/local & cloud models` (shortcut `/local`): select a Pi CPU,
+  [Quadro P6000](models.md#quadro-p6000) or Lambda GPU model,
   then confirm it or view its hardware/download details.
   MOG first offers **64K** or **1 million** context; each has its own GPU requirements.
   While a GPU boots, you can stage a different model for that instance; during

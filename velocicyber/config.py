@@ -4,10 +4,11 @@ import json
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
+from secrets import token_urlsafe
 
+from velocicyber.models.pi_profiles import ON_DEVICE_MODELS, P6000_MODEL
 from velocicyber.models.pi_profiles import PI_MODEL_NOTICE as PI_MODEL_NOTICE
 from velocicyber.models.pi_profiles import PI_MODEL_REPO as PI_MODEL_REPO
-from velocicyber.models.pi_profiles import PI_PROFILES
 
 API_MODELS = {
     "cyberseek": ("CyberSeek", "adverserial/cyberseek", 1048576),
@@ -42,6 +43,7 @@ class Settings:
     api_url: str = "https://api.adverserial.ai/v1"
     secrets: dict[str, str] = field(default_factory=dict, repr=False)
     options: dict[str, str] = field(default_factory=dict)
+    pi_key: str = field(default_factory=lambda: token_urlsafe(32), init=False, repr=False, compare=False)
 
     @classmethod
     def load(cls, root: Path):
@@ -96,23 +98,31 @@ class Settings:
         )
 
     @property
+    def p6000_enabled(self):
+        return self.options.get("P6000_ENABLED", "OFF").upper() == "ON"
+
+    @property
     def pi_model(self):
         repo = self.options.get("PI_LOCAL_MODEL", "")
-        if repo and repo not in PI_PROFILES:
-            raise ValueError("PI_LOCAL_MODEL requires a validated Raspberry Pi serving profile.")
+        if self.p6000_enabled and not repo:
+            return P6000_MODEL
+        if repo and repo not in ON_DEVICE_MODELS:
+            raise ValueError("PI_LOCAL_MODEL requires a registered on-device model.")
         return repo
 
     @property
     def pi_model_choices(self):
         repos = [self.pi_model, *self.options.get("PI_LOCAL_MODEL_OPTIONS", "").split(",")]
+        if self.p6000_enabled:
+            repos.append(P6000_MODEL)
         choices = list(dict.fromkeys(repo.strip() for repo in repos if repo.strip()))
-        if any(repo not in PI_PROFILES for repo in choices):
-            raise ValueError("PI_LOCAL_MODEL_OPTIONS requires a registered Raspberry Pi profile.")
+        if any(repo not in ON_DEVICE_MODELS for repo in choices):
+            raise ValueError("PI_LOCAL_MODEL_OPTIONS requires a registered on-device profile.")
         return choices
 
     @property
     def gpu_model_choices(self):
-        return [repo for repo in self.model_choices if repo not in PI_PROFILES]
+        return [repo for repo in self.model_choices if repo not in ON_DEVICE_MODELS]
 
     def download_policy(self):
         """Validate transfer settings before requesting paid resources."""

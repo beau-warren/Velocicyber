@@ -6,11 +6,11 @@ Unregistered models retain the upstream fallback warning.
 
 from velocicyber.config import API_MODELS
 from velocicyber.models.gpu_profiles import GPU_PROFILES
-from velocicyber.models.pi_profiles import PI_PROFILES
+from velocicyber.models.pi_profiles import ON_DEVICE_MODELS
 
 SUPPORTED_MODELS = {
     *GPU_PROFILES,
-    *PI_PROFILES,
+    *ON_DEVICE_MODELS,
     *(profile[1] for profile in API_MODELS.values()),
 }
 

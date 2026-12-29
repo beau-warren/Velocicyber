@@ -20,3 +20,10 @@ PI_PROFILES = {
     PI_MODEL_REPO: PiProfile("config/locks/pi-model.lock.json", "pi-model", 16384),
     BUGTRACE_PI_REPO: PiProfile("config/locks/pi-bugtrace.lock.json", "pi-models/bugtrace-apex", 8192),
 }
+
+# The workstation shares the host-local server slot and lifetime with Pi inference.
+# It never participates in the Pi download pipeline or Lambda provisioning.
+P6000_MODEL = "local/Quadro-P6000-GGUF"
+P6000_CONTEXT = 8192
+P6000_NOTICE = "Quadro P6000 · local Vulkan inference · no cloud instance or download."
+ON_DEVICE_MODELS = {*PI_PROFILES, P6000_MODEL}

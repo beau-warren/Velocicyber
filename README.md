@@ -47,6 +47,7 @@ choosing hardware.
 - Select a supported Lambda GPU model, review compatible capacity and hourly
   pricing, then approve instance launch and model deployment. Upload progress
   refreshes every 60 seconds as download events arrive; completion appears immediately.
+- Run a [local GGUF on the Quadro P6000](docs/models.md#quadro-p6000) using llama.cpp and Vulkan.
 - Run the Qwen, BugTrace or LFM3 Pi CPU profiles after installing their optional weights
   and serving runtime.
 - Start and resume conversations, queue follow-up prompts, interrupt work, and
@@ -85,6 +86,7 @@ see the [reporting instructions](SECURITY.md#reporting-and-release-status).
 | Role | Included choices |
 | --- | --- |
 | API coding | <ul><li>CyberSeek (default)</li><li>CyberKimi</li><li>CyberGLM</li></ul> |
+| Linux workstation | Quadro P6000 with a user-selected GGUF chat model |
 | Raspberry Pi CPU coding | <ul><li>Qwen3.5-35B-A3B IQK</li><li>BugTrace APEX Mini</li><li>Blackfrost LFM3 1.7B Q8</li></ul> |
 | Lambda GPU coding | <ul><li>M.O.G.-SEC 27B (64K or 1M context)</li><li>OrcaCyber Nano</li><li>Flint Mix-24G</li><li>CYBER-FROST 3.8 BF16</li><li>Cyber-Frost 35B BF16 (Qwen4)</li><li>GLM-5.3 Flash EXL3/TensorFold</li><li>SAGE-A1P5 BF16 V2</li><li>Inkling 2 Mini Derisked</li><li>Amazon Ergo (MXFP4; 8× B200)</li></ul> |
 | Sentinel | <ul><li>Qwen3.5-35B-A3B IQK</li><li>Granite Guardian 4.1 8B Q4</li><li>CyberSeek API</li></ul> |
@@ -102,7 +104,7 @@ a repository name alone does not establish support.
 For a new installation with Git:
 
 ```bash
-git clone https://github.com/beau-warren/Velocicyber.git
+git clone --branch workstation/p6000 https://github.com/beau-warren/Velocicyber.git
 cd Velocicyber
 ./install.sh
 ./velocicyber.sh
@@ -154,7 +156,7 @@ during an active upload. See [model staging](docs/usage.md#first-session) for de
 
 | Command | Purpose |
 | --- | --- |
-| `/api`, `/local & cloud models` | Choose an API, Pi CPU, or Lambda GPU coding model |
+| `/api`, `/local & cloud models` | Choose API, Pi CPU, Quadro P6000 or Lambda GPU inference |
 | `/gpu`, `/terminate` | Manage a Lambda instance and review launch pricing |
 | `/new`, `/resume`, `/home` | Start, resume, or return to the main menu |
 | `/queue` | Inspect, pause, resume, or clear queued prompts |
@@ -221,11 +223,11 @@ predictions are not verified labels. See [data handling](docs/usage.md#data-and-
 
 - The Pi CPU model installers target Linux ARM64. Windows, macOS and WSL2
   remain unverified.
-- GPU deployment is integrated with Lambda. Personal-workstation GPU management
-  and additional cloud/API providers need integration work.
-- Only one Pi coding model can run at a time. A Pi coding model and local sentinel
-  cannot run together; `/sentinel` offers a confirmed swap that unloads the Pi
-  coding model and starts the observer. Coding then uses the displayed API or Lambda model.
+- The workstation profile runs one local GGUF with an 8K context. Model fit
+  and tool support depend on the weights. Lambda profiles need their listed hardware.
+- Pi CPU, P6000 and local sentinel inference share one on-device slot.
+  `/sentinel` offers a confirmed swap that unloads the on-device coding model
+  and starts the observer. Coding then uses the displayed API or Lambda model.
 - Normal sentinel observation is reactive; actions can finish before a verdict.
   Required review in **Cautious & Professional Mode** waits before execution but cannot prove code is safe
   or undo completed actions. Prepare a real scope file using [these instructions](SCOPE/README.md).
@@ -254,7 +256,7 @@ Third-party components and model weights retain their own licenses.
 | Guide | Contents |
 | --- | --- |
 | [Installation](docs/installation.md) | curl download, first-run setup, credentials and manual configuration |
-| [Model setup](docs/models.md) | Lambda SSH setup, GPU profiles and optional Pi downloads |
+| [Model setup](docs/models.md) | P6000 setup, Lambda GPU profiles and optional Pi downloads |
 | [User guide](docs/usage.md) | Sessions, queued prompts, data collection and sentinel behavior |
 | [Security boundaries](SECURITY.md) | Inference privacy, execution safeguards, credentials and known limitations |
 | [Sources and upstream references](docs/sources.md) | Provider documentation, model cards, runtime versions and licenses |

@@ -704,9 +704,9 @@ class Engine:
         elif selected == "pi":
             if not self.state.pi_ready:
                 raise RuntimeError(
-                    "The Raspberry Pi model is not ready. Select it in Local & Cloud Models to load it."
+                    "The on-device model is not ready. Select it in Local & Cloud Models to load it."
                 )
-            url, key, model = self.state.pi_url, "pi-loopback", self.settings.pi_model
+            url, key, model = self.state.pi_url, self.settings.pi_key, self.settings.pi_model
         else:
             url, key, model = (
                 self.settings.api_url,

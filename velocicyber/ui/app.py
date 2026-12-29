@@ -32,6 +32,7 @@ from velocicyber.datasets.upload import Uploader
 from velocicyber.engine.installation import take_update_notice
 from velocicyber.engine.runner import Engine
 from velocicyber.models.gpu_profiles import MOG_CONTEXT_PROFILES, MOG_SEC_REPO, gpu_profile
+from velocicyber.models.pi_profiles import P6000_CONTEXT, P6000_MODEL, P6000_NOTICE
 from velocicyber.models.startup import model_details, model_option_label
 from velocicyber.providers import temperature
 from velocicyber.providers.lambda_cloud import MEMORY_CHOICES, SINGLE_MEMORY_CHOICES, GPUManager
@@ -338,7 +339,7 @@ class VelocicyberApp(App):
             return
         description = ("Update " + describe(plan) + ". Test before activation; retain rollback backups."
                        if action == "components" else "Restore the previous Velocicyber source and Python environment.")
-        self.push_screen(Menu(description + "\nThis closes the harness, stops the Pi model and terminates its GPU.\nProceed?",
+        self.push_screen(Menu(description + "\nThis closes the harness, stops the on-device model and terminates its GPU.\nProceed?",
                               [(False, "Cancel"), (True, "Yes — proceed")]),
                          lambda approved: self.begin_updates(action, plan) if approved else None)
 
@@ -391,7 +392,7 @@ class VelocicyberApp(App):
         self.push_screen(
             Menu(
                 descriptions[action]
-                + "\nThis closes the harness, stops the Pi model and terminates its GPU.\nProceed?",
+                + "\nThis closes the harness, stops the on-device model and terminates its GPU.\nProceed?",
                 [(False, "Cancel — keep coding"), (True, "Yes — proceed")],
             ),
             lambda approved: self.begin_engine_maintenance(action) if approved else None,
@@ -428,7 +429,7 @@ class VelocicyberApp(App):
                 )
             if not self.pi_busy and not self.state.pi_ready:
                 self.state.pi_stage = status
-        if self.state.private_target == "pi":
+        if self.state.private_target == "pi" and self.settings.pi_model != P6000_MODEL:
             now = time.monotonic()
             if (
                 self.pi_temperature_checked is None
@@ -468,7 +469,8 @@ class VelocicyberApp(App):
         )
         title = Text("Chat model: " + model, style=f"bold {NEON_GREEN}")
         title.append(
-            " · Pi CPU" if provider == "pi" else " · GPU" if provider == "local" else " · API"
+            " · P6000" if provider == "pi" and model == P6000_MODEL
+            else " · Pi CPU" if provider == "pi" else " · GPU" if provider == "local" else " · API"
         )
         if provider == "local" and not self.state.model_ready:
             title.append(" (not ready)", style="yellow")
@@ -682,14 +684,15 @@ class VelocicyberApp(App):
                     [(repo, repo) for repo in self.mode_model_choices()]
                     + [("gpu-controls", "Open GPU / GPU Cluster controls")]
                     + (
-                        [("pi-stop", "Stop Raspberry Pi CPU model")]
+                        [("pi-stop", "Stop on-device model")]
                         if self.settings.pi_model
                         else []
                     ),
                     id="local-models",
                     groups=(
                         {
-                            i: "Raspberry Pi CPU — no GPUs"
+                            i: "This workstation · Vulkan" if repo == P6000_MODEL
+                            else "Raspberry Pi CPU — no GPUs"
                             if repo in self.settings.pi_model_choices
                             else "Lambda GPU"
                             for i, repo in enumerate(self.mode_model_choices())
@@ -1268,7 +1271,11 @@ class VelocicyberApp(App):
         elif self.state.gpu_status == GPUStatus.RUNNING:
             status = "GPU is running. Select a model to use."
         elif self.can_select_local_model():
-            status = "Select a model for the next GPU launch. Turn GPUs ON to use it."
+            status = (
+                "Select a model below. Only Lambda models need a cloud GPU."
+                if self.settings.p6000_enabled and not self.engine.emergency
+                else "Select a model for the next GPU launch. Turn GPUs ON to use it."
+            )
         else:
             status = (
                 "Wait for GPU startup/shutdown, or refresh its status before selecting a model."
@@ -1288,8 +1295,9 @@ class VelocicyberApp(App):
         )
 
     def mode_model_choices(self):
-        return [repo for repo in self.settings.model_choices
-                if not self.engine.emergency or repo in EMERGENCY_MODELS]
+        choices = [repo for repo in self.settings.model_choices
+                   if not self.engine.emergency or repo in EMERGENCY_MODELS]
+        return sorted(choices, key=lambda repo: repo != P6000_MODEL)
 
     def update_local_menu(self):
         if not isinstance(self.screen, Menu) or self.screen.id != "local-models":
@@ -1335,7 +1343,10 @@ class VelocicyberApp(App):
                 Menu(
                     repo
                     + (f"\nContext: {mog_context.upper()}" if mog_context else "")
-                    + ("\n" + PI_MODEL_NOTICE if repo in self.settings.pi_model_choices else ""),
+                    + ("\n" + P6000_NOTICE + "\n"
+                       + (Path(self.settings.options.get("P6000_GGUF", "")).name or "No GGUF registered")
+                       if repo == P6000_MODEL
+                       else "\n" + PI_MODEL_NOTICE if repo in self.settings.pi_model_choices else ""),
                     [
                         ("confirm", "Confirm selected model choice"),
                         ("details", "More Details"),
@@ -1377,13 +1388,13 @@ class VelocicyberApp(App):
             self.pi_operation("stop")
         elif repo and repo in self.settings.pi_model_choices:
             if local_sentinel_active(self.state) or self.sentinel_busy:
-                self.say("Turn /sentinel OFF before loading a Pi coding model.")
+                self.say("Turn /sentinel OFF before loading an on-device coding model.")
                 return
             if not self.demo and not download_approved:
                 try:
                     installed = self.pi.installed(repo)
                 except (OSError, ValueError, KeyError) as exc:
-                    self.say("Could not validate the Pi model installation: " + str(exc))
+                    self.say("Could not validate the on-device model: " + str(exc))
                     return
                 if installed is None:
                     self.push_screen(
@@ -1408,7 +1419,7 @@ class VelocicyberApp(App):
                 self.command("new")
             if self.engine.assessment:
                 self.show_conversation()
-            self.say(PI_MODEL_NOTICE)
+            self.say(P6000_NOTICE if repo == P6000_MODEL else PI_MODEL_NOTICE)
             self.pi_operation("start", allow_download=download_approved)
         elif repo == "gpu-controls":
             self.menu_selected("gpu")
@@ -1457,7 +1468,7 @@ class VelocicyberApp(App):
         try:
             if operation == "stop":
                 await self.pi.stop()
-                self.say("Raspberry Pi CPU model stopped; memory released.")
+                self.say("On-device model stopped. Memory released.")
             else:
                 if self.demo:
                     from velocicyber.models.pi_profiles import PI_PROFILES
@@ -1466,9 +1477,10 @@ class VelocicyberApp(App):
                         await self.pi.stop()
                         self.pi.repo = self.settings.pi_model
                     self.state.pi_ready = True
-                    self.state.pi_context_window = PI_PROFILES[
-                        self.settings.pi_model
-                    ].context_window
+                    self.state.pi_context_window = (
+                        P6000_CONTEXT if self.pi.repo == P6000_MODEL
+                        else PI_PROFILES[self.pi.repo].context_window
+                    )
                     self.state.pi_stage = "Ready"
                     self.state.active_provider = self.state.private_target = "pi"
                 else:
@@ -2004,7 +2016,7 @@ class VelocicyberApp(App):
                             self.engine.model_changed()
                         self.say("Private model is ready. Inference now uses the GPU.")
                     else:
-                        self.say("GPU model is ready; Raspberry Pi inference remains selected.")
+                        self.say("GPU model is ready; on-device inference remains selected.")
                     return
                 await self.gpu.check_model_process()
                 await asyncio.sleep(30)
@@ -2149,7 +2161,7 @@ class VelocicyberApp(App):
             self.say(
                 "Type \\ or / to filter commands · /new new conversation · "
                 "/resume saved conversations · /chat conversation · /home main menu · "
-                "/local & cloud models Pi CPU/Lambda GPU selection · "
+                "/local & cloud models on-device/Lambda GPU selection · "
                 "/sandbox filesystem access · "
                 "/sentinel scope observer ON/OFF · "
                 "/journal activity journal ON/OFF/CLEAR · /Modes workflow and assessment controls · "

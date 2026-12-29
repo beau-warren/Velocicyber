@@ -8,7 +8,7 @@ Open Interpreter, downloaded separately from the official release pinned in
 notices must remain intact in downloaded engine bundles.
 
 Qwen/BugTrace Pi serving and the Qwen sentinel use ik_llama.cpp. LFM3 Pi
-serving and the Granite sentinel use llama.cpp. Lambda profiles use llama.cpp
+serving, the Granite sentinel and the optional Quadro P6000 profile use llama.cpp. Lambda profiles use llama.cpp
 (OrcaCyber/Flint), vLLM (M.O.G./SAGE/CYBER-FROST/Inkling/Ergo), or TensorFold (GLM EXL3).
 Their source and revisions are recorded in the model and serving lock files.
 Model weights are downloaded

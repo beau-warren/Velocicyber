@@ -289,7 +289,7 @@ async def summarize(settings, provider, model, url, rows):
     key = (
         settings.require_secret("ADVERSARIAL_API")
         if provider == "api"
-        else ("pi-loopback" if provider == "pi" else "local-tunnel")
+        else (settings.pi_key if provider == "pi" else "local-tunnel")
     )
     # No history, scope document, tool definitions, or main-agent prompt is added.
     payload = {

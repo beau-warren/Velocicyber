@@ -21,7 +21,13 @@ from velocicyber.models.gpu_profiles import (
     SAGE_REPO,
     gpu_profile,
 )
-from velocicyber.models.pi_profiles import BUGTRACE_PI_REPO, LFM3_PI_REPO, PI_PROFILES
+from velocicyber.models.pi_profiles import (
+    BUGTRACE_PI_REPO,
+    LFM3_PI_REPO,
+    P6000_MODEL,
+    P6000_NOTICE,
+    PI_PROFILES,
+)
 
 
 @dataclass(frozen=True)
@@ -57,6 +63,8 @@ MENU_HELP = (
 
 
 def model_option_label(repo, *, ready=False, variant=""):
+    if repo == P6000_MODEL:
+        return repo + "\n" + P6000_NOTICE + ("\nReady now" if ready else "")
     if repo in PI_PROFILES:
         return (
             repo
@@ -85,6 +93,14 @@ def model_option_label(repo, *, ready=False, variant=""):
 def model_details(repo, *, ready=False, variant=""):
     """Offline model information for the details view, separate from picker labels."""
     summary = model_option_label(repo, ready=ready, variant=variant).partition("\n")[2]
+    if repo == P6000_MODEL:
+        return (
+            summary + "\n\nRegister a trusted single-file GGUF in a terminal, then reopen:"
+            "\n./velocicyber.sh p6000 /path/to/model.gguf"
+            "\nUse a chat model with a tool template and 8K or larger context."
+            "\nRequires llama-server with Vulkan and free VRAM above the model size."
+            "\nOne slot, 8192 tokens. Model quality and tool support vary."
+        )
     if repo == LFM3_PI_REPO:
         return (
             summary + "\n\nHardware: Raspberry Pi 5 (Linux ARM64); about 4 GiB available RAM "

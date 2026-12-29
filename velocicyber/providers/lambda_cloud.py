@@ -22,7 +22,7 @@ from velocicyber.models.gpu_profiles import (
     MOG_SEC_REPO,
     gpu_profile,
 )
-from velocicyber.models.pi_profiles import PI_PROFILES
+from velocicyber.models.pi_profiles import ON_DEVICE_MODELS
 from velocicyber.providers.huggingface import model_download_token
 from velocicyber.state import GPUStatus
 
@@ -193,8 +193,8 @@ class GPUManager:
         repo = repo or self.settings.local_model
         if not repo:
             raise ValueError("Choose a GPU model in /local & cloud models before loading or uploading it.")
-        if repo in PI_PROFILES:
-            raise ValueError("This Raspberry Pi model uses the local CPU runtime, not Lambda GPUs.")
+        if repo in ON_DEVICE_MODELS:
+            raise ValueError("Use the local CPU or workstation runtime for this model. Lambda is unavailable.")
         profile = (
             self.settings.gpu_profile(repo) if profile_variant is None
             else gpu_profile(repo, profile_variant)

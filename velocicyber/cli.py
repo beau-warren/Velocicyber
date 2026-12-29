@@ -1,6 +1,7 @@
 import argparse
 import asyncio
 import json
+import subprocess
 import sys
 from contextlib import ExitStack
 from pathlib import Path
@@ -45,6 +46,9 @@ def main():
     )
     parser.add_argument("--demo", action="store_true", help="Offline UI demo; no external requests")
     sub = parser.add_subparsers(dest="command")
+    local_gpu = sub.add_parser("p6000", help="Check Vulkan or register a local single-file GGUF")
+    local_gpu.add_argument("model", nargs="?", type=Path)
+    local_gpu.add_argument("--sha256", help="Check this publisher digest before saving a model")
     sub.add_parser("doctor", help="Check local setup without contacting providers")
     sub.add_parser("setup", help="Configure credentials, datasets and optional local downloads")
     maintenance = sub.add_parser("update", help="Check and manually update the harness, engine, or both")
@@ -106,10 +110,28 @@ def main():
     try:
         if args.command in (None, "run"):
             lease.enter_context(engine_lease(settings.runtime))
-        if args.command == "doctor":
+        if args.command == "p6000":
+            from velocicyber.providers.p6000 import probe, register
+
+            if args.demo or (args.sha256 and not args.model):
+                parser.error("Use p6000 outside demo mode. --sha256 requires a model file.")
+            try:
+                _, _, device, free = probe(settings.runtime)
+                print(f"Quadro P6000 on {device}, {free} MiB free.")
+                if args.model:
+                    with engine_lease(settings.runtime, maintenance=True):
+                        digest = register(settings, args.model, args.sha256)
+                    print(f"Registered {args.model.name} (SHA256 {digest}). Select Quadro P6000 in /local.")
+            except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
+                parser.exit(1, str(exc) + "\n")
+        elif args.command == "doctor":
             print("Selected GPU model:", settings.local_model or "none — choose in /local & cloud models")
             print("GPU model choices:", ", ".join(settings.gpu_model_choices) or "MISSING")
-            print("Raspberry Pi CPU model:", settings.pi_model or "not configured")
+            if settings.p6000_enabled:
+                print("Quadro P6000 GGUF:", "registered" if settings.options.get("P6000_GGUF")
+                      else "choose with ./velocicyber.sh p6000 /path/to/model.gguf")
+            else:
+                print("Raspberry Pi CPU model:", settings.pi_model or "not configured")
             print("Main LLM dataset:", settings.dataset_repo or "MISSING")
             print("Sentinel dataset:", settings.options.get("SENTINEL_FINETUNING_REPO") or "MISSING")
             for key in ("ADVERSARIAL_API", "LAMBDA_API", "HUGGINGFACE_API", "HUGGINGFACE_READ_API"):

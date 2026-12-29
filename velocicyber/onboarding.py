@@ -229,33 +229,15 @@ def run_setup(root, *, force=False, input_fn=input, secret_fn=getpass.getpass, i
         engine_missing = False
     except RuntimeError:
         engine_missing = True
-    if engine_missing and confirm("Download and install the pinned execution engine (about 235 MB)?", input_fn):
+    if engine_missing and confirm("Download and install the pinned execution engine (about 235–253 MB)?", input_fn):
         install_component(root, "install_engine.py")
     if settings.secrets.get("ADVERSARIAL_API"):
         if confirm("Install or refresh the Adverserial confidential API client? Requires Node.js/npm and network access", input_fn):
             install_component(root, "install_api_gateway.py")
-    print("\nOptional Pi 5 models (16 GB RAM, Linux ARM64; one coding model at a time):")
-    print("1: Qwen3.5 IQK — 12.23 GB; 2: BugTrace APEX Mini — 12.26 GB; 3: Qwen + BugTrace.")
-    print("4: Blackfrost LFM3 1.7B — 3.48 GB source download, converted locally to ~1.8–2.0 GB Q8; 5: all three.")
-    print("LFM3: allow ~3 GB installed and 12 GiB free during setup; conversion needs 6 GiB available RAM.")
-    print("Qwen/BugTrace: allow 25 GiB free for one, or about 40 GiB for both plus build space.")
-    print("Weights are pinned and checksum-verified. Review the publishers' model licenses first.")
-    print("https://huggingface.co/" + PI_MODEL_REPO)
-    print("https://huggingface.co/" + BUGTRACE_PI_REPO)
-    print("https://huggingface.co/" + LFM3_PI_REPO)
-    while True:
-        choice = input_fn("Download/build Pi models now? [1/2/3/4/5; Enter to skip for now]: ").strip().lower()
-        if choice in {"", "0", "skip", "skip for now"}:
-            models = ()
-            break
-        if choice in {"1", "2", "3", "4", "5"}:
-            models = {"1": (PI_MODEL_REPO,), "2": (BUGTRACE_PI_REPO,),
-                      "3": (PI_MODEL_REPO, BUGTRACE_PI_REPO), "4": (LFM3_PI_REPO,),
-                      "5": (PI_MODEL_REPO, BUGTRACE_PI_REPO, LFM3_PI_REPO)}[choice]
-            break
-        print("Choose 1–5, or Enter to skip for now.")
-    for model in models:
-        install_component(root, "install_pi_model.py", "--model", model)
+    if settings.p6000_enabled:
+        print("Local P6000: register a GGUF with ./velocicyber.sh p6000 /path/to/model.gguf")
+    else:
+        offer_pi_models(root, input_fn)
     directory = desktop_directory()
     if directory is not None:
         if confirm("Create a desktop launcher and Velocicyber icon? Enter skips for now", input_fn):
@@ -283,3 +265,28 @@ def run_setup(root, *, force=False, input_fn=input, secret_fn=getpass.getpass, i
         Path(temporary).unlink(missing_ok=True)
     print("Setup saved. Use /data-collection and /upload-perms to opt in when ready.\n")
     return True
+
+
+def offer_pi_models(root, input_fn):
+    print("\nOptional Pi 5 models (16 GB RAM, Linux ARM64; one coding model at a time):")
+    print("1: Qwen3.5 IQK — 12.23 GB; 2: BugTrace APEX Mini — 12.26 GB; 3: Qwen + BugTrace.")
+    print("4: Blackfrost LFM3 1.7B — 3.48 GB source download, converted locally to ~1.8–2.0 GB Q8; 5: all three.")
+    print("LFM3: allow ~3 GB installed and 12 GiB free during setup; conversion needs 6 GiB available RAM.")
+    print("Qwen/BugTrace: allow 25 GiB free for one, or about 40 GiB for both plus build space.")
+    print("Weights are pinned and checksum-verified. Review the publishers' model licenses first.")
+    print("https://huggingface.co/" + PI_MODEL_REPO)
+    print("https://huggingface.co/" + BUGTRACE_PI_REPO)
+    print("https://huggingface.co/" + LFM3_PI_REPO)
+    while True:
+        choice = input_fn("Download/build Pi models now? [1/2/3/4/5; Enter to skip for now]: ").strip().lower()
+        if choice in {"", "0", "skip", "skip for now"}:
+            models = ()
+            break
+        if choice in {"1", "2", "3", "4", "5"}:
+            models = {"1": (PI_MODEL_REPO,), "2": (BUGTRACE_PI_REPO,),
+                      "3": (PI_MODEL_REPO, BUGTRACE_PI_REPO), "4": (LFM3_PI_REPO,),
+                      "5": (PI_MODEL_REPO, BUGTRACE_PI_REPO, LFM3_PI_REPO)}[choice]
+            break
+        print("Choose 1–5, or Enter to skip for now.")
+    for model in models:
+        install_component(root, "install_pi_model.py", "--model", model)

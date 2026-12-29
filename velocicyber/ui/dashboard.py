@@ -3,6 +3,7 @@
 from rich.text import Text
 
 from velocicyber.models.gpu_profiles import MOG_SEC_REPO
+from velocicyber.models.pi_profiles import P6000_MODEL
 from velocicyber.providers import temperature
 from velocicyber.sentinel.profiles import sentinel_profile
 from velocicyber.state import GPUStatus
@@ -36,7 +37,9 @@ def dashboard_text(settings, state, *, restoring_gpu=False, sentinel_busy=False,
         GPUStatus.STOPPED: "OFF",
         GPUStatus.STOPPING: "Turning OFF",
     }.get(state.gpu_status, state.gpu_status.value)
-    display.append(f"\nGPUs: {gpu_label}", style=gpu_color)
+    workstation = settings.pi_model == P6000_MODEL
+    cloud_label = "Lambda GPUs" if workstation else "GPUs"
+    display.append(f"\n{cloud_label}: {gpu_label}", style=gpu_color)
     if restoring_gpu:
         readiness = "Checking GPU status…"
     elif state.gpu_status == GPUStatus.STOPPING:
@@ -81,13 +84,15 @@ def dashboard_text(settings, state, *, restoring_gpu=False, sentinel_busy=False,
         style=f"bold {NEON_GREEN}" if state.active_provider == "api" else CODE_GRAY,
     )
     display.append(f" ({health.replace('_', ' ')})", style=api_color)
-    display.append("\nGPU inference: " + readiness, style=NEON_BLUE)
+    display.append(("\nLambda inference: " if workstation else "\nGPU inference: ") + readiness, style=NEON_BLUE)
     if state.private_target == "pi":
         display.append(
-            "\nPi CPU: " + (state.pi_stage or "OFF"),
+            ("\nP6000: " if workstation else "\nPi CPU: ") + (state.pi_stage or "OFF"),
             style=NEON_GREEN if state.pi_ready else NEON_BLUE,
         )
-        if pi_temperature_c is None:
+        if workstation:
+            display.append(" · Vulkan", style=NEON_BLUE)
+        elif pi_temperature_c is None:
             display.append(" (N/A)", style=CODE_GRAY)
         else:
             fahrenheit = pi_temperature_c * 9 / 5 + 32
@@ -97,7 +102,8 @@ def dashboard_text(settings, state, *, restoring_gpu=False, sentinel_busy=False,
                 if pi_temperature_c >= temperature.WARNING_C
                 else NEON_GREEN,
             )
-    display.append("\nUsing: " + state.active_provider.upper(), style=NEON_BLUE)
+    provider = "P6000" if workstation and state.active_provider == "pi" else state.active_provider.upper()
+    display.append("\nUsing: " + provider, style=NEON_BLUE)
     sentinel_label = (
         "ON · " + sentinel_profile(state).label + " · " + state.sentinel_stage
         if state.sentinel_enabled else state.sentinel_stage

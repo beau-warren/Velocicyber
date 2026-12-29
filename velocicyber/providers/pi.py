@@ -1,4 +1,4 @@
-"""CPU-only serving on this Raspberry Pi; independent from the Lambda lifecycle."""
+"""One on-device server at a time, independent of the Lambda lifecycle."""
 
 import asyncio
 import fcntl
@@ -13,7 +13,14 @@ from urllib.parse import urlsplit
 
 import httpx
 
-from velocicyber.models.pi_profiles import PI_MODEL_REPO, PI_PROFILES
+from velocicyber.models.pi_profiles import (
+    ON_DEVICE_MODELS,
+    P6000_CONTEXT,
+    P6000_MODEL,
+    PI_MODEL_REPO,
+    PI_PROFILES,
+)
+from velocicyber.providers import p6000
 from velocicyber.sentinel.profiles import local_sentinel_active
 
 
@@ -36,13 +43,18 @@ class PiModelManager:
 
     @property
     def folder(self):
-        path = self.settings.runtime / PI_PROFILES[self.repo].directory
+        folder = "p6000" if self.repo == P6000_MODEL else PI_PROFILES[self.repo].directory
+        path = self.settings.runtime / folder
         path.mkdir(mode=0o700, parents=True, exist_ok=True)
         return path
 
     def installed(self, repo=None):
         # Inspect another selection without unloading or changing the current model.
         repo = repo or self.repo
+        if repo == P6000_MODEL:
+            path = p6000.model_file(self.settings.options.get("P6000_GGUF"))
+            return {"model_path": str(path), "revision": self.settings.options.get("P6000_SHA256"),
+                    "context_window": P6000_CONTEXT}
         folder = self.settings.runtime / PI_PROFILES[repo].directory
         marker = folder / "installed.json"
         if not marker.exists():
@@ -129,6 +141,8 @@ class PiModelManager:
             )
 
     def install_status(self):
+        if self.repo == P6000_MODEL:
+            return "Registered" if self.settings.options.get("P6000_GGUF") else "No GGUF registered"
         if (self.folder / "installed.json").exists():
             return "Downloaded — select to load"
         build = self.folder / "build.json"
@@ -155,10 +169,18 @@ class PiModelManager:
                 pass
         return "Not installed"
 
-    def command(self, cfg):
+    def endpoint(self):
         endpoint = urlsplit(self.state.pi_url)
-        if endpoint.hostname != "127.0.0.1" or endpoint.scheme != "http" or not endpoint.port:
-            raise ValueError("The Pi CPU server must bind to a loopback HTTP port.")
+        if (
+            endpoint.hostname != "127.0.0.1" or endpoint.scheme != "http" or not endpoint.port
+            or endpoint.username is not None or endpoint.password is not None
+            or endpoint.path != "/v1" or endpoint.query or endpoint.fragment
+        ):
+            raise ValueError("The on-device server must bind to a loopback HTTP port.")
+        return endpoint
+
+    def command(self, cfg):
+        endpoint = self.endpoint()
         template_args = []
         if template := cfg.get("chat_template"):
             path = (self.settings.root / template["path"]).resolve()
@@ -208,13 +230,22 @@ class PiModelManager:
             + template_args
         )
 
+    @staticmethod
+    def check_memory(cfg):
+        minimum = cfg.get("minimum_available_gib", 13)
+        if available_memory() < minimum * 1024**3:
+            raise RuntimeError(
+                f"The Pi model needs about {minimum} GiB available RAM. "
+                "Close other memory-heavy applications, then select it again."
+            )
+
     async def start(self, notify=lambda message: None, *, allow_download=False):
         if local_sentinel_active(self.state):
-            raise RuntimeError("Turn /sentinel OFF before loading a Pi coding model.")
-        if self.settings.pi_model not in PI_PROFILES:
-            raise ValueError("Select a configured Raspberry Pi model first.")
+            raise RuntimeError("Turn /sentinel OFF before loading an on-device coding model.")
+        if self.settings.pi_model not in ON_DEVICE_MODELS:
+            raise ValueError("Select a configured on-device model first.")
         if self.repo != self.settings.pi_model:
-            notify("Unloading the previous Pi model before loading " + self.settings.pi_model)
+            notify("Unloading the previous on-device model before loading " + self.settings.pi_model)
             await self.stop()
             self.repo = self.settings.pi_model
         if self.process and self.process.returncode is None and self.state.pi_ready:
@@ -235,7 +266,7 @@ class PiModelManager:
                     self.lock.close()
                     self.lock = None
                     raise RuntimeError(
-                        "The Pi model is already in use by another harness."
+                        "The on-device model is already in use by another harness."
                     ) from None
             cfg = self.installed()
             if cfg is None:
@@ -247,28 +278,37 @@ class PiModelManager:
                 cfg = self.installed()
             if cfg is None:
                 raise RuntimeError("Pi model installation did not validate.")
-            available = available_memory()
-            minimum = cfg.get("minimum_available_gib", 13)
-            if available < minimum * 1024**3:
-                raise RuntimeError(
-                    f"The Pi model needs about {minimum} GiB available RAM. "
-                    "Close other memory-heavy applications, then select it again."
+            server_env = None
+            if self.repo == P6000_MODEL:
+                self.state.pi_stage = "Verifying GGUF and Vulkan"
+                args, server_env = await asyncio.to_thread(
+                    p6000.launch, self.settings, self.endpoint().port
                 )
+                command = [
+                    sys.executable, str(self.settings.root / "scripts/runtime/serve_pi_model.py"),
+                    str(os.getpid()), *args,
+                ]
+            else:
+                self.check_memory(cfg)
+                command = self.command(cfg)
             self.state.pi_stage = "Loading"
             with (self.folder / "server.log").open("ab") as log:
                 self.process = await asyncio.create_subprocess_exec(
-                    *self.command(cfg),
+                    *command, env=server_env,
                     stdout=log,
                     stderr=asyncio.subprocess.STDOUT,
                     pass_fds=(self.lock.fileno(),),
                     cwd=self.settings.root,
                 )
             deadline = time.monotonic() + 600
-            async with httpx.AsyncClient(timeout=10) as client:
+            headers = {}
+            if self.repo == P6000_MODEL:
+                headers["Authorization"] = f"Bearer {self.settings.pi_key}"
+            async with httpx.AsyncClient(timeout=10, trust_env=False, headers=headers) as client:
                 while time.monotonic() < deadline:
                     if self.process.returncode is not None:
                         raise RuntimeError(
-                            f"Pi CPU server exited. See {self.folder / 'server.log'}."
+                            f"On-device server exited. See {self.folder / 'server.log'}."
                         )
                     try:
                         health = await client.get(self.state.pi_url.removesuffix("/v1") + "/health")
@@ -278,19 +318,22 @@ class PiModelManager:
                             if any(m["id"] == self.repo for m in models.json()["data"]):
                                 break
                             raise RuntimeError(
-                                "A different model is already using the Pi inference port."
+                                "A different model is already using the on-device inference port."
                             )
                     except (httpx.ConnectError, httpx.TimeoutException):
                         pass
                     await asyncio.sleep(3)
                 else:
-                    raise RuntimeError("Pi model loading timed out; inspect the local server log.")
+                    raise RuntimeError("On-device model loading timed out; inspect the local server log.")
             self.state.pi_ready = True
             self.state.pi_stage = "Ready"
             self.state.pi_revision = cfg["revision"]
             self.state.pi_context_window = cfg["context_window"]
             self.state.private_target = "pi"
             self.watcher = asyncio.create_task(self.watch_exit(notify))
+            if self.repo == P6000_MODEL:
+                notify(f"Quadro P6000 ready · {Path(cfg['model_path']).name}")
+                return
             notify(
                 "Raspberry Pi CPU model ready."
                 + (
@@ -309,7 +352,7 @@ class PiModelManager:
         self.state.pi_ready = False
         self.state.pi_stage = "Stopped"
         # Keep the selected provider: never silently send a Pi prompt to an API.
-        notify("Raspberry Pi model stopped. Select it again to restart, or choose another model.")
+        notify("On-device model stopped. Select it again to restart, or choose another model.")
 
     async def stop(self):
         if self.watcher:
